@@ -12,14 +12,14 @@ if Rails.application.config.session_store.nil?
     correctly_owned = stat.uid == user.uid && stat.gid == user.gid && stat.mode == 0o040700 && dir.realpath.to_s == dir.to_s
 
     unless correctly_owned
-      raise(StandardError,
-            "#{dir} does not have correct ownership #{user.uid}:#{user.gid} #{stat.mode}")
+      message = "#{dir} does not have correct ownership #{user.uid}:#{user.gid} #{stat.mode}"
+      raise(StandardError, message)
     end
 
     Rails.application.config.session_store(:cache_store, cache: ActiveSupport::Cache::FileStore.new(dir))
   rescue StandardError => e
     warn "Cannot use cache store because of error: #{e.message}"
-    Rails.application.config.session_store(:cookie_store, key: '_dashboard_session', secure: Rails.env.production?,
-same_site: :strict)
+    kwargs = { key: '_dashboard_session', secure: Rails.env.production?, same_site: :strict }
+    Rails.application.config.session_store(:cookie_store, **kwargs)
   end
 end
