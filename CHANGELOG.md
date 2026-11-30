@@ -16,22 +16,6 @@ Changes are grouped by type:
 
 
 ## [Unreleased]
-Wait for Batch Connect launch before checking the cached filter (#6180)\
-Wrap custom favorite edit/delete buttons on narrow layouts (#6172)\
-Refactor redirect logic to consider referrer (#6176)\
-Set the file editor syntax mode from the file extension (#6186)\
-Update Changelog (#6189)\
-Restore .page-header styles in the dashboard (#6184)\
-Refactor developer docs url into string_configs for ondemand.d support (#5949)\
-Add Dependency section to SECURITY.md (#6174)\
-Add configurable Appverse link to the Help menu (#5978)\
-Remove unused translations in locale files (#6193)\
-Wait for the saved launcher in Project Manager system tests (#6182)\
-Update Localizations (#6190)\
-lint a random file (#6187)\
-checkout HEAD unless pull_request_target (#6191)\
-Add disable_when_hidden attribute for batch connect forms (#6086)\
-Fix rerendering on invalid form.yml.erb files (#5319)
 
 ### Added
 - Batch Connect app sidebar menus are now collapsible in [5321](https://github.com/OSC/ondemand/pull/5321).
@@ -74,6 +58,7 @@ Fix rerendering on invalid form.yml.erb files (#5319)
   - OOD_DASHBOARD_2FA_URL in [6037](https://github.com/OSC/ondemand/pull/6037).
   - OOD_DASHBOARD_DOCS_URL in [6035](https://github.com/OSC/ondemand/pull/6035).
   - OOD_DASHBOARD_HELP_CUSTOM_URL in [6054](https://github.com/OSC/ondemand/pull/6054).
+  - OOD_DEVELOPER_DOCS_URL in [5949](https://github.com/OSC/ondemand/pull/5949)
 - NSF Access outages widget in [5864](https://github.com/OSC/ondemand/pull/5864).
 - NSF announcements widget in [5875](https://github.com/OSC/ondemand/pull/5875).
 - Proxy locations now set a CSP header in [5832](https://github.com/OSC/ondemand/pull/5832).
@@ -81,7 +66,10 @@ Fix rerendering on invalid form.yml.erb files (#5319)
 - noVNC compression and image quality labels now respond to international configurations in [6131](https://github.com/OSC/ondemand/pull/6131).
 - The job composers' joyride text respond to international configurations in [6108](https://github.com/OSC/ondemand/pull/6108).
 - Users can now add and manage customizable favorite file locations in [5866](https://github.com/OSC/ondemand/pull/5866).
-- Ruby 4.0 is now supported in [5805](https://github.com/OSC/ondemand/pull/5805)
+- Ruby 4.0 is now supported in [5805](https://github.com/OSC/ondemand/pull/5805).
+- File editor now sets syntax mode from the file extension in [6186](https://github.com/OSC/ondemand/pull/6186).
+- A link to the OOD Appverse can now be configured to appear in the navbar in [5978](https://github.com/OSC/ondemand/pull/5978).
+- Form items now respond to `disable_when_hidden` attribute in [6086](https://github.com/OSC/ondemand/pull/6086).
 
 ### Fixed 
 - File/folder icons in file tables have better screen reader behavior in [5419](https://github.com/OSC/ondemand/pull/5419).
@@ -129,6 +117,8 @@ Fix rerendering on invalid form.yml.erb files (#5319)
 - Redirect in the files app shouldn't cause infinite redirects in [6140](https://github.com/OSC/ondemand/pull/6140).
 - SELinux policy allows for configless Slurm with slurmd in [6165](https://github.com/OSC/ondemand/pull/6165).
 - nginx_clean honors user selection and dry runs in [6045](https://github.com/OSC/ondemand/pull/6045).
+- .page-header class displays as intended in [6184](https://github.com/OSC/ondemand/pull/6184).
+- Invalid `form.yml.erb` files no longer cause expensive re-rendering in [5319](https://github.com/OSC/ondemand/pull/5319).
 
 ### Changed
 - Packages no longer depend on rclone in [5436](https://github.com/OSC/ondemand/pull/5436).
@@ -143,6 +133,7 @@ Fix rerendering on invalid form.yml.erb files (#5319)
 - Workflows are now disabled for schedulers that don't support them in [5435](https://github.com/OSC/ondemand/pull/5435).
 - File uploads now show error messages in [6059](https://github.com/OSC/ondemand/pull/6059).
 - e2e tests now login to the staging repos in [6090](https://github.com/OSC/ondemand/pull/6090).
+- File browser errors now attempt to redirect back to referrer in [6176](https://github.com/OSC/ondemand/pull/6176).
 
 ## [4.2.6] - 2026-11-04
 
