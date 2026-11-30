@@ -189,6 +189,26 @@ class FilesTest < ApplicationSystemTestCase
     end
   end
 
+  test 'clipboard stays on screen above the favorites when copying many files' do
+    Dir.mktmpdir do |dir|
+      100.times { |i| FileUtils.touch("#{dir}/file_#{i}.txt") }
+
+      visit files_url(dir)
+      find('#select_all').click
+      find('#copy-move-btn').click
+      assert_selector '#clipboard li', count: 100
+
+      # only one clipboard, spanning the page above the favorites and table
+      assert_selector '#clipboard', count: 1
+      assert find('#clipboard').rect.y < find('#favorites').rect.y
+
+      # the file list scrolls so the copy and move buttons stay on screen
+      buttons_bottom = evaluate_script("document.getElementById('clipboard-move-to-dir').getBoundingClientRect().bottom")
+      window_height = evaluate_script('window.innerHeight')
+      assert buttons_bottom < window_height, "clipboard buttons (#{buttons_bottom}px) are below the window"
+    end
+  end
+
   test 'copying files with ctrl-c and ctrl-v keyboard shortcuts' do
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(["#{dir}/src", "#{dir}/dest"])

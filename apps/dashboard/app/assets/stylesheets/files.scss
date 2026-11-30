@@ -106,3 +106,10 @@ div.datatables-status, div.transfers-status {
   }
 }
 
+// The clipboard spans the page above the favorites and table, so file names
+// wrap across it and large selections scroll instead of pushing the page down.
+.clipboard-files {
+  max-height: 25vh;
+  overflow-y: auto;
+}
+
