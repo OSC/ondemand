@@ -34,7 +34,9 @@ export class PathSelectorTable {
       this.reloadTable(this.initialUrl());
 
       $(`#${this.tableId} tbody`).on('click', 'tr', (event) => { this.clickRow(event) });
-      $('#favorites').on('click', 'a', (event) => { this.clickRow(event) });
+      // A page can have more than one path selector, so look up the favorites and
+      // warning inside this selector's modal rather than page-wide.
+      $(`#${this.modalId} [data-favorites]`).on('click', 'a', (event) => { this.clickRow(event) });
       $(`#${this.breadcrumbId}`).on('click', 'li', (event) => { this.clickBreadcrumb(event) });
       $(`#${this.selectButtonId}`).on('click', (event) => { this.selectPath(event) });
   }
@@ -129,7 +131,7 @@ export class PathSelectorTable {
         if (msg.match('ALLOWLIST_PATH')) {
           prefix = 'Permission denied: ';
         }
-        $('#forbidden-warning').removeClass('d-none')
+        $(`#${this.modalId} [data-forbidden-warning]`).removeClass('d-none')
           .text(`${prefix}${msg}`)
           .trigger('focus');
       }
@@ -144,7 +146,7 @@ export class PathSelectorTable {
   resetTable() {
     hide(`${this.tableId}_spinner`);
     $(this.tableWrapper()).show();
-    $('#forbidden-warning').addClass('d-none');
+    $(`#${this.modalId} [data-forbidden-warning]`).addClass('d-none');
   }
 
   dataFromJsonResponse(response) {
