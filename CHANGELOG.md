@@ -16,6 +16,22 @@ Changes are grouped by type:
 
 
 ## [Unreleased]
+Wait for Batch Connect launch before checking the cached filter (#6180)\
+Wrap custom favorite edit/delete buttons on narrow layouts (#6172)\
+Refactor redirect logic to consider referrer (#6176)\
+Set the file editor syntax mode from the file extension (#6186)\
+Update Changelog (#6189)\
+Restore .page-header styles in the dashboard (#6184)\
+Refactor developer docs url into string_configs for ondemand.d support (#5949)\
+Add Dependency section to SECURITY.md (#6174)\
+Add configurable Appverse link to the Help menu (#5978)\
+Remove unused translations in locale files (#6193)\
+Wait for the saved launcher in Project Manager system tests (#6182)\
+Update Localizations (#6190)\
+lint a random file (#6187)\
+checkout HEAD unless pull_request_target (#6191)\
+Add disable_when_hidden attribute for batch connect forms (#6086)\
+Fix rerendering on invalid form.yml.erb files (#5319)
 
 ### Added
 - Batch Connect app sidebar menus are now collapsible in [5321](https://github.com/OSC/ondemand/pull/5321).
