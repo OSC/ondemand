@@ -17,15 +17,23 @@ class UserCustomizationTest < ApplicationSystemTestCase
     OodFilesApp.any_instance.stubs(:candidate_favorite_paths).returns(favorites)
   end
 
+  def wait_for_favorites_reload
+    execute_script("document.documentElement.setAttribute('data-before-favorites-reload', '')")
+    yield
+    # Match the new document without querying visibility on nodes that are unloading.
+    assert_selector('html:not([data-before-favorites-reload]) #favorites', visible: :all)
+  end
+
   test 'adding files favorites' do
     Dir.mktmpdir do |dir|
       stub_system_favorites(dir)
       settings_file = File.join(dir, '.user_settings.txt')
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
+        Singleton.__init__(UserCustomization)
         visit files_url(Rails.root.to_s)
         tr = find('a', exact_text: 'config').ancestor('tr')
         tr.find('button.dropdown-toggle').click
-        tr.find('.add-favorite').click
+        wait_for_favorites_reload { tr.find('.add-favorite').click }
 
         assert_selector('#favorites li', count: 4)
         within(find('#favorites a', text: Rails.root.join('config')).ancestor('div.input-group')) do
@@ -36,7 +44,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
         # Add second favorite
         tr = find('a', exact_text: 'test').ancestor('tr')
         tr.find('button.dropdown-toggle').click
-        tr.find('.add-favorite').click
+        wait_for_favorites_reload { tr.find('.add-favorite').click }
 
         assert_selector('#favorites li', count: 5)
         within(find('#favorites a', text: Rails.root.join('test')).ancestor('div.input-group')) do
@@ -82,7 +90,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
         end
 
         find('#files_input_modal_input').set('Custom Title')
-        find('#files_input_modal_ok_button').click
+        wait_for_favorites_reload { find('#files_input_modal_ok_button').click }
 
         assert_selector('#favorites div.input-group', text: 'Custom Title')
         exp_yaml = {'files_favorites' => [
@@ -118,6 +126,53 @@ class UserCustomizationTest < ApplicationSystemTestCase
         assert_selector("#favorites li", count: 4)
         exp_yaml = {'files_favorites' => [{'title' => 'Custom Title', 'path' => Rails.root.join('app').to_s}]}.to_yaml
         assert_equal exp_yaml, File.read(settings_file)
+      end
+    end
+  end
+
+  test 'custom favorite action buttons tile below path when narrow (regression #6168)' do
+    Dir.mktmpdir do |dir|
+      stub_system_favorites(dir)
+      settings_file = File.join(dir, '.user_settings.txt')
+      File.write(settings_file, {
+        'files_favorites' => [
+          { 'title' => 'Custom Favorite Shortcut', 'path' => Rails.root.join('config').to_s }
+        ]
+      }.to_yaml)
+
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }) do
+        Singleton.__init__(UserCustomization)
+        original_size = page.current_window.size
+
+        page.current_window.resize_to(992, 1024)
+        visit files_url(Rails.root.to_s)
+
+        group = find('#favorites a', text: 'Custom Favorite Shortcut').ancestor('div.favorite-item')
+        path_link = group.find('a.favorite-path')
+        actions = group.find('.favorite-actions')
+        rename_btn = actions.find('a.rename-favorite')
+        delete_btn = actions.find('button.bg-danger')
+
+        assert path_link.rect.y < rename_btn.rect.y,
+               'expected favorite action buttons to tile below the path when narrow'
+        assert_in_delta rename_btn.rect.y, delete_btn.rect.y, 2,
+                        'expected edit and delete to wrap together on the same row'
+        assert_in_delta path_link.rect.width, actions.rect.width, 2,
+                        'expected action buttons to fill the favorite path width'
+        assert_in_delta rename_btn.rect.width, delete_btn.rect.width, 2,
+                        'expected edit and delete buttons to be equal width'
+
+        page.current_window.resize_to(1400, 1024)
+        visit files_url(Rails.root.to_s)
+
+        group = find('#favorites a', text: 'Custom Favorite Shortcut').ancestor('div.favorite-item')
+        path_link = group.find('a.favorite-path')
+        rename_btn = group.find('a.rename-favorite')
+
+        assert_in_delta path_link.rect.y, rename_btn.rect.y, 2,
+                        'expected favorite action buttons to stay beside the path when wide'
+
+        page.current_window.resize_to(*original_size)
       end
     end
   end
