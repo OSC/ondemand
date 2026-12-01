@@ -27,20 +27,9 @@ class ApplicationController < ActionController::Base
       if path.exist?
         yml = YAML.safe_load(path.read)
         value = yml.is_a?(Hash) ? yml.deep_symbolize_keys[:locale] : nil
-        candidate = value.to_sym if value.present? && supported_locales.include?(value.to_sym)
+        candidate = value.to_sym if value.present?
       end
       candidate || ::Configuration.locale
     end
-  end
-
-  # The locales that users are allowed to choose from, derived from the
-  # admin-configured OOD_SUPPORTED_LOCALES (colon-separated paths to locale
-  # files, defaulting to just the default locale). Mirrors the dashboard's
-  # ApplicationController#supported_locales.
-  def supported_locales
-    @supported_locales ||=
-      ::Configuration.supported_locales.to_s.split(':')
-      .map { |p| File.basename(p, '.*').to_sym }
-      .uniq.sort
   end
 end
