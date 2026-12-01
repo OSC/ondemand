@@ -44,7 +44,8 @@ class UserCustomization
     begin
       set_locale(user_settings[:locale].to_s)
     rescue StandardError
-      update_locale(nil)
+      # clear out an invalid selection, but don't write nil if empty
+      update_locale(nil) unless user_settings[:locale].nil?
     end
   end
 
