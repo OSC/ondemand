@@ -32,11 +32,11 @@ class UserCustomizationTest < ActiveSupport::TestCase
 
   test 'custom favorites append to system favorites' do
     Dir.mktmpdir do |dir|
-      with_modified_env({'OOD_USER_SETTINGS_FILE' => File.join(dir, '.user_settings.txt')}) do
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => File.join(dir, '.user_settings.txt') }) do
         Singleton.__init__(UserCustomization)
         path1 = File.join(dir, 'fav_dir_1')
         path2 = File.join(dir, 'other_dir')
-        favorites = [path1, path2].map do |d| 
+        favorites = [path1, path2].map do |d|
           FileUtils.mkdir_p(d)
           FavoritePath.new(d)
         end
