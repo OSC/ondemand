@@ -38,12 +38,7 @@ module FilePermissions
 
     # Raises FilePermissions::Error when the path cannot be opened/viewed as a file.
     def can_open_file!(path)
-      file = coerce(path)
-
-      raise Error, I18n.t('dashboard.files_download_not_enabled') unless Configuration.download_enabled?
-      if local?(file) && !permitted?(file)
-        raise Error, "#{file} does not have an ancestor directory specified in ALLOWLIST_PATH"
-      end
+      file = can_access!(path)
       raise Error, I18n.t('dashboard.files_directory_download_unauthorized') unless file.file?
 
       can_download, error = file.can_download_file?
@@ -61,12 +56,7 @@ module FilePermissions
     # Raises FilePermissions::Error when the path cannot be opened in the editor.
     # Requires downloads enabled so edit links stay aligned with download UX.
     def can_edit!(path)
-      file = coerce(path)
-
-      raise Error, I18n.t('dashboard.files_download_not_enabled') unless Configuration.download_enabled?
-      if local?(file) && !permitted?(file)
-        raise Error, "#{file} does not have an ancestor directory specified in ALLOWLIST_PATH"
-      end
+      file = can_access!(path)
       raise Error, "#{file} is not an editable file" unless file.editable?
 
       max = editor_max_size
@@ -101,10 +91,7 @@ module FilePermissions
       file = coerce(path)
       return can_open_file!(file) if file.file?
 
-      raise Error, I18n.t('dashboard.files_download_not_enabled') unless Configuration.download_enabled?
-      if local?(file) && !permitted?(file)
-        raise Error, "#{file} does not have an ancestor directory specified in ALLOWLIST_PATH"
-      end
+      file = can_access!(path)
       raise Error, I18n.t('dashboard.files_directory_download_unauthorized') unless file.directory? && file.readable?
 
       true
@@ -117,6 +104,19 @@ module FilePermissions
     end
 
     private
+
+    # Raises if downloads are disabled or the path is outside the allowlist.
+    # Consults Configuration and allowlist for whether file content is restricted
+    def can_access!(path)
+      file = coerce(path)
+
+      raise Error, I18n.t('dashboard.files_download_not_enabled') unless Configuration.download_enabled?
+      if local?(file) && !permitted?(file)
+        raise Error, "#{file} does not have an ancestor directory specified in ALLOWLIST_PATH"
+      end
+
+      file
+    end
 
     # Effective editor size limit (smaller of editor and download caps).
     def editor_max_size
