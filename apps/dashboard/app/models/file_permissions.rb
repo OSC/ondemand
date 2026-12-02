@@ -20,7 +20,7 @@ module FilePermissions
   end
 
   def openable!
-    access!
+    content_permitted!
     raise StandardError, I18n.t('dashboard.files_directory_download_unauthorized') unless file?
 
     can_download, error = can_download_file?
@@ -37,7 +37,7 @@ module FilePermissions
 
   # Requires downloads enabled so edit links stay aligned with download UX.
   def editable!
-    access!
+    content_permitted!
     raise StandardError, "#{self} is not an editable file" unless writable_file?
 
     max = editor_max_size
@@ -67,7 +67,7 @@ module FilePermissions
   def downloadable!
     return openable! if file?
 
-    access!
+    content_permitted!
     raise StandardError, I18n.t('dashboard.files_directory_download_unauthorized') unless directory? && readable?
 
     true
@@ -83,7 +83,7 @@ module FilePermissions
 
   # Consults Configuration and allowlist for whether file content is restricted
   # (unlike directory_accessible?, which only covers browsing a directory listing).
-  def access!
+  def content_permitted!
     raise StandardError, I18n.t('dashboard.files_download_not_enabled') unless Configuration.download_enabled?
     if local? && !allowlisted?
       raise StandardError, "#{self} does not have an ancestor directory specified in ALLOWLIST_PATH"
