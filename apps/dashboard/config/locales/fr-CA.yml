@@ -291,6 +291,7 @@ fr-CA:
     nav_develop_my_sandbox_apps_dev: Mes applications bac à sable (Développement)
     nav_develop_my_sandbox_apps_prod: Mes applications partagées (Production)
     nav_develop_title: Développer
+    nav_help_appverse: Appverse
     nav_help_change_password: Changer le mot de passe HPC
     nav_help_custom: Aide personnalisée
     nav_help_docs: Documentation en ligne
