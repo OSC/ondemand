@@ -233,7 +233,14 @@ class FilesController < ApplicationController
     respond_to do |format|
 
       format.html do
-        redirect_to(files_path(next_valid), alert: exception.message.to_s)
+        alert = exception.message.to_s
+        # Browsers keep the original referer across redirects, so the referer can be the
+        # page that just failed. Going "back" to it would loop, so use the fallback instead.
+        if request.referer == request.original_url
+          redirect_to(error_fallback_location, alert: alert)
+        else
+          redirect_back(fallback_location: error_fallback_location, allow_other_host: false, alert: alert)
+        end
       end
       format.json do
         @files = []
@@ -297,10 +304,12 @@ class FilesController < ApplicationController
     fs_params[:download]
   end
 
-  def next_valid
-    next_valid = @path.parent.ascend.find(&:readable?) unless @path.nil? or @path.is_a? RemoteFile
-    present_path = next_valid.nil? ? Dir.home : next_valid
-    AllowlistPolicy.default.permitted?(present_path) ? present_path : Dir.home
+  # Where to send the user after an error when there's no usable referer.
+  # An error at $HOME goes to the dashboard, since redirecting to $HOME would loop.
+  def error_fallback_location
+    return root_path if posix_file? && @path.to_s == Dir.home
+
+    files_path(Dir.home)
   end
 
   def uppy_upload_path
@@ -340,9 +349,7 @@ class FilesController < ApplicationController
 
     response.set_header 'Content-Length', @path.stat.size
 
-    # svgs aren't safe to view until we update our CSP
-    if download? || type.to_s == 'image/svg+xml'
-      type = 'text/plain; charset=utf-8' if type.to_s == 'image/svg+xml'
+    if download?
       send_file @path, type: type
     else
       send_file @path, disposition: 'inline', type: Files.mime_type_for_preview(type)
@@ -364,15 +371,11 @@ class FilesController < ApplicationController
       logger.warn("failed to determine mime type for file: #{@path} due to error #{e}")
     end
 
-    # svgs aren't safe to view until we update our CSP
-    download = download? || type.to_s == 'image/svg+xml'
-    type = 'text/plain; charset=utf-8' if type.to_s == 'image/svg+xml'
-
     response.set_header('X-Accel-Buffering', 'no')
     response.sending_file = true
     response.set_header('Last-Modified', Time.now.httpdate)
 
-    if download
+    if download?
       response.set_header('Content-Type', type) if type.present?
       response.set_header('Content-Disposition', 'attachment')
     else
