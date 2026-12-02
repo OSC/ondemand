@@ -197,7 +197,7 @@ class FilesController < ApplicationController
     parse_path(filepath, fs)
     validate_path!
 
-    FilePermissions.can_edit!(@path)
+    @path.editable!
     @content = @path.read
     render :edit, status: status, layout: 'editor'
   rescue StandardError => e
@@ -312,7 +312,7 @@ class FilesController < ApplicationController
   end
 
   def show_file
-    FilePermissions.can_open_file!(@path)
+    @path.openable!
 
     if html_file? && ::Configuration.unsafe_render_html
       render(file: @path.realpath, layout: false)

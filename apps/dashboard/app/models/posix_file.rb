@@ -70,8 +70,8 @@ class PosixFile
       owner:        PosixFile.username_from_cache(stat.uid),
       mode:         stat.mode,
       dev:          stat.dev,
-      downloadable: (directory? || file?) && readable? && FilePermissions.listing_downloadable?(directory: directory?, size: directory? ? nil : size),
-      editable:     can_edit?
+      downloadable: listing_downloadable?,
+      editable:     editable?
     }
   end
 
@@ -132,7 +132,8 @@ class PosixFile
     valid
   end
 
-  def editable?
+  # Low-level writable check used by FilePermissions#editable!.
+  def writable_file?
     path.file? && path.readable? && path.writable?
   end
 
