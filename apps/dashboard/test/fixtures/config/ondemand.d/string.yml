@@ -1,4 +1,3 @@
-dashboard_support_url: 'string from file'
 module_file_dir: 'string from file'
 user_settings_file: 'string from file'
 facl_domain: 'string from file'
