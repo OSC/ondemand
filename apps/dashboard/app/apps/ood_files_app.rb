@@ -23,7 +23,7 @@ class OodFilesApp
       if p.remote?
         true
       else
-        FilePermissions.can_access_directory?(p.path)
+        PosixFile.new(p.path).directory_accessible?
       end
     end
   end
