@@ -25,7 +25,7 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
 
   test "considers all .env files before reading config" do
     Dir.mktmpdir do |dir|
-      with_modified_env(OOD_LOAD_EXTERNAL_CONFIG: 'true') do
+      with_modified_env(OOD_LOAD_EXTERNAL_CONFIG: 'true', OOD_CONFIG_D_DIRECTORY: nil) do
         dir = Pathname.new(dir)
         app_root = dir.join('app')
         config_d_dir = dir.join('ondemand.d')
@@ -218,7 +218,9 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
   end
 
   test "should have app sharing disabled by default" do
-    refute ConfigurationSingleton.new.app_sharing_enabled?
+    with_modified_env(OOD_APP_SHARING: nil) do
+      refute ConfigurationSingleton.new.app_sharing_enabled?
+    end
   end
 
   test "can configure whether app sharing is enabled or disabled" do
@@ -231,16 +233,78 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
     end
   end
 
-  test "should have default developer docs url" do
-    assert_equal "https://go.osu.edu/ood-app-dev", ConfigurationSingleton.new.developer_docs_url
-  end
-
-  test "can configure developer docs url" do
-    with_modified_env(OOD_DASHBOARD_DEV_DOCS_URL: 'https://www.example.com') do
-      assert_equal 'https://www.example.com', ConfigurationSingleton.new.developer_docs_url
+  test "should have default dashboard_dev_docs_url" do
+    with_modified_env(no_config_env.merge(OOD_DASHBOARD_DEV_DOCS_URL: nil)) do
+      assert_equal "https://go.osu.edu/ood-app-dev", ConfigurationSingleton.new.dashboard_dev_docs_url
     end
   end
 
+  test "can configure dashboard_dev_docs_url through environment variable" do
+    with_modified_env(no_config_env.merge(OOD_DASHBOARD_DEV_DOCS_URL: 'https://www.example.com')) do
+      assert_equal 'https://www.example.com', ConfigurationSingleton.new.dashboard_dev_docs_url
+    end
+  end
+
+  test "can configure dashboard_dev_docs_url through ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'dashboard_dev_docs_url' => 'https://docs.from.file' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s) do
+        assert_equal 'https://docs.from.file', ConfigurationSingleton.new.dashboard_dev_docs_url
+      end
+    end
+  end
+
+  test "dashboard_dev_docs_url environment variable has precedence over ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'dashboard_dev_docs_url' => 'https://docs.from.file' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s, OOD_DASHBOARD_DEV_DOCS_URL: 'https://docs.from.env') do
+        assert_equal 'https://docs.from.env', ConfigurationSingleton.new.dashboard_dev_docs_url
+      end
+    end
+  end
+
+  test "dashboard_help_custom_url is nil by default" do
+    with_modified_env(no_config_env.merge(OOD_DASHBOARD_HELP_CUSTOM_URL: nil)) do
+      assert_nil ConfigurationSingleton.new.dashboard_help_custom_url
+    end
+  end
+
+  test "can configure dashboard_help_custom_url through environment variable" do
+    with_modified_env(no_config_env.merge(OOD_DASHBOARD_HELP_CUSTOM_URL: 'https://help.example.com')) do
+      assert_equal 'https://help.example.com', ConfigurationSingleton.new.dashboard_help_custom_url
+    end
+  end
+
+  test "can configure dashboard_help_custom_url through ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'dashboard_help_custom_url' => 'https://help.from.file' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s) do
+        assert_equal 'https://help.from.file', ConfigurationSingleton.new.dashboard_help_custom_url
+      end
+    end
+  end
+
+  test "dashboard_help_custom_url environment variable has precedence over ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'dashboard_help_custom_url' => 'https://help.from.file' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s, OOD_DASHBOARD_HELP_CUSTOM_URL: 'https://help.from.env') do
+        assert_equal 'https://help.from.env', ConfigurationSingleton.new.dashboard_help_custom_url
+      end
+    end
+  end
+  
   test "dashboard_passwd_url is nil by default" do
     with_modified_env(no_config_env.merge(OOD_DASHBOARD_PASSWD_URL: nil)) do
       assert_nil ConfigurationSingleton.new.dashboard_passwd_url
@@ -273,6 +337,42 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
 
       with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s, OOD_DASHBOARD_PASSWD_URL: 'https://passwd.from.env') do
         assert_equal 'https://passwd.from.env', ConfigurationSingleton.new.dashboard_passwd_url
+      end
+    end
+  end
+
+  test "dashboard_docs_url is nil by default" do
+    with_modified_env(no_config_env.merge(OOD_DASHBOARD_DOCS_URL: nil)) do
+      assert_nil ConfigurationSingleton.new.dashboard_docs_url
+    end
+  end
+
+  test "can configure dashboard_docs_url through environment variable" do
+    with_modified_env(no_config_env.merge(OOD_DASHBOARD_DOCS_URL: 'https://docs.example.com')) do
+      assert_equal 'https://docs.example.com', ConfigurationSingleton.new.dashboard_docs_url
+    end
+  end
+
+  test "can configure dashboard_docs_url through ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'dashboard_docs_url' => 'https://docs.from.file' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s) do
+        assert_equal 'https://docs.from.file', ConfigurationSingleton.new.dashboard_docs_url
+      end
+    end
+  end
+  
+  test "dashboard_docs_url environment variable has precedence over ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'dashboard_docs_url' => 'https://docs.from.file' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s, OOD_DASHBOARD_DOCS_URL: 'https://docs.from.env') do
+        assert_equal 'https://docs.from.env', ConfigurationSingleton.new.dashboard_docs_url
       end
     end
   end
@@ -830,8 +930,11 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
 
   test 'boolean configs have correct default' do
     c = ConfigurationSingleton.new
+    env = c.boolean_configs.take(5).each_with_object(no_config_env.dup) do |(config, _), hsh|
+      hsh["OOD_#{config.upcase}"] = nil
+    end
 
-    with_modified_env(no_config_env) do
+    with_modified_env(env) do
       c.boolean_configs.take(5).each do |config, default|
         assert_equal default, c.send(config), "#{config} should have been #{default} through the default value."
       end
@@ -840,8 +943,11 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
 
   test 'string configs have correct default' do
     c = ConfigurationSingleton.new
+    env = c.string_configs.take(5).each_with_object(no_config_env.dup) do |(config, _), hsh|
+      hsh["OOD_#{config.upcase}"] = nil
+    end
 
-    with_modified_env(no_config_env) do
+    with_modified_env(env) do
       c.string_configs.take(5).each do |config, default|
         if default.nil?
           # assert_equal on nil is deprecated
@@ -1361,6 +1467,21 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
         assert(cfg.csp_enabled)
         assert(cfg.csp_enabled?)
       end
+    end
+  end
+
+  test "boolean_configs, string_configs, and int_configs keys are alphabetically ordered" do
+    c = ConfigurationSingleton.new
+    [
+      [:boolean_configs, c.boolean_configs],
+      [:string_configs, c.string_configs],
+      [:int_configs, c.int_configs]
+    ].each do |name, configs|
+      keys = configs.keys
+      assert_equal keys.sort, keys,
+                   "#{name} keys must be alphabetically ordered.\n" \
+                   "Expected: #{keys.sort.inspect}\n" \
+                   "Actual:   #{keys.inspect}"
     end
   end
 end
