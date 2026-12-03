@@ -213,4 +213,95 @@ class UserCustomizationTest < ApplicationSystemTestCase
       end
     end
   end
+
+  def locale_env
+    {'OOD_SUPPORTED_LOCALES' => 'en:fr-CA:zh-CN', 'OOD_LOCALE' => 'fr-CA'}
+  end
+
+  # I18n.default_locale updates from OOD_LOCALE after initialization, so this re-sets it with the current env
+  def init_locales
+    puts "Resetting default locale with #{ENV['OOD_LOCALE']}"
+    I18n.default_locale = Configuration.locale
+    I18n.locale = Configuration.locale
+  end
+
+  test 'saves selected locale when valid' do
+    Dir.mktmpdir do |dir|
+      settings_file = File.join(dir, '.user_settings.txt')
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
+        init_locales
+        Singleton.__init__(UserCustomization)
+        debug_singletons
+        visit('/')
+        find('a.dropdown-toggle', text: 'Aide').click #I18n.t('dashboard.nav_help_title')
+        assert_selector('a.dropdown-toggle.show', text: 'Aide') #I18n.t('dashboard.nav_help_title')
+        # check that all available locales show and configured locale is the selected default
+        assert_selector('button.dropdown-item', count: 3)
+        assert_selector('button.dropdown-item[title="Français canadien"] i.fa-check')
+        # select new locale
+        find('button.dropdown-item[title=English]').click
+
+        refute_selector('a.dropdown-toggle show')
+        assert_selector('.alert-success', text: 'Settings updated')
+
+        assert_equal({'locale' => 'en'}.to_yaml, File.read(settings_file))
+      end
+    end
+  end
+
+  test 'overrides a previously saved locale with new selection' do
+    Dir.mktmpdir do |dir|
+      settings_file = File.join(dir, '.user_settings.txt')
+      File.write(settings_file, { 'locale' => 'en' }.to_yaml)
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
+        init_locales
+        Singleton.__init__(UserCustomization)
+        debug_singletons
+        visit('/')
+        find('a.dropdown-toggle', text: 'Help').click #I18n.t('dashboard.nav_help_title')
+        assert_selector('a.dropdown-toggle.show', text: 'Help') #I18n.t('dashboard.nav_help_title')
+        # check that all available locales show and configured locale is the selected default
+        assert_selector('button.dropdown-item', count: 3)
+        assert_selector('button.dropdown-item[title="English"] i.fa-check')
+        # select new locale
+        find('button.dropdown-item[title="简体中文"]').click # zh-CN locale_name 
+
+        refute_selector('a.dropdown-toggle show')
+        assert_selector('.alert-success', text: '设置已更新') #I18n.t('dashboard.settings_updated')
+        assert_equal({'locale' => 'zh-CN'}.to_yaml, File.read(settings_file))
+      end
+    end
+  end
+
+  test 'will not save a locale that is not enabled' do
+    Dir.mktmpdir do |dir|
+      settings_file = File.join(dir, '.user_settings.txt')
+      File.write(settings_file, { 'locale' => 'en' }.to_yaml)
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
+        init_locales
+        Singleton.__init__(UserCustomization)
+        debug_singletons
+        visit('/')
+        find('a.dropdown-toggle', text: 'Help').click #I18n.t('dashboard.nav_help_title')
+        assert_selector('a.dropdown-toggle.show', text: 'Help') #I18n.t('dashboard.nav_help_title')
+        # check that all available locales show and configured locale is the selected default
+        assert_selector('button.dropdown-item', count: 3)
+        assert_selector('button.dropdown-item[title="English"] i.fa-check')
+        # since only valid locale options are listed, we have to manipulate HTML
+        execute_script("document.querySelector('input[value=\"fr-CA\"]').value = 'de'")
+        find('button.dropdown-item[title="Français canadien"]').click # en-CA locale_name 
+
+        refute_selector('a.dropdown-toggle show')
+        message = 'Locale "de" is not approved. Please contact an administrator to enable this locale. Custom favorites have not been updated.'
+        assert_selector('.alert-danger', text: message)
+        assert_equal({'locale' => 'en'}.to_yaml, File.read(settings_file))
+      end
+    end
+  end
+
+  # test 'does not render menu when only one locale is available' do
+  #   # Three cases for this, when supported_locales is single, invalid, or missing
+  #   ['en', ':', ''].each do |value|
+  #     with_modified_env({'OOD_SUPPORTED_LOCALES' => value}) do
+  #       Singleton.__init__(UserCustomization)
 end
