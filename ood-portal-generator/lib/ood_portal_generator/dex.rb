@@ -10,16 +10,14 @@ using OodPortalGenerator::HashExtensions
 module OodPortalGenerator
   # A view class that renders a Dex configuration
   class Dex
-    NO_CONFIG = SecureRandom.uuid
-
     # @param opts [#to_h] the options describing the context used to render the Dex config
     def initialize(opts = {}, view = nil, insecure = false)
       opts = {} unless opts.respond_to?(:to_h)
       opts = opts.to_h.deep_symbolize_keys
-      config = opts.fetch(:dex, NO_CONFIG)
+      config = opts.fetch(:dex, nil)
       set_enable(config)
 
-      @config = config == true || config == NO_CONFIG || config.nil? || !enabled? ? {} : config
+      @config = config.is_a?(Hash) ? config : {}
       @view = view
       @view.dex_enabled = enabled?
       @dex_config = {}
@@ -31,6 +29,7 @@ module OodPortalGenerator
       @dex_config[:web][:https] = "#{listen}:#{https_port}" if ssl?
       @dex_config[:web][:tlsCert] = tls_cert unless tls_cert.nil?
       @dex_config[:web][:tlsKey] = tls_key unless tls_key.nil?
+      @dex_config[:web][:clientRemoteIP] = client_remote_ip unless client_remote_ip.nil?
       copy_ssl_certs
       @dex_config[:grpc] = grpc unless grpc.nil?
       @dex_config[:expiry] = expiry unless expiry.nil?
@@ -77,17 +76,14 @@ module OodPortalGenerator
 
     # determine if this config would enable dex configurations.
     def set_enable(config)
-      if !Dex.installed? && config != NO_CONFIG && config != false
+      configuring = config == true || config.is_a?(Hash)
+      if configuring && !Dex.installed?
         msg = 'You do not have dex installed, but are trying to configure it. Please install ondemand-dex' \
               ' or remove the configurations to continue.'
         raise(ArgumentError, msg)
       end
 
-      @enable = if config == NO_CONFIG || config == false || !Dex.installed?
-                  false
-                else
-                  true
-                end
+      @enable = configuring
     end
 
     def listen
@@ -124,6 +120,10 @@ module OodPortalGenerator
 
     def tls_key
       @tls_key ||= @config.fetch(:tls_key, nil)
+    end
+
+    def client_remote_ip
+      @config.fetch(:client_remote_ip, nil)
     end
 
     def issuer_default_https_port?

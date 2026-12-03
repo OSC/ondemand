@@ -218,21 +218,29 @@ jQuery(function () {
       };
     });
 
-    // Automatically Sets the dropdown and mode to the modelist option
+    // Sets the dropdown and mode from the file extension when Ace knows it.
+    // Unknown extensions keep the mode from the user preference.
+    // The select is updated without a change event so that preference is not overwritten.
     function setModeFromModelist() {
-      var modelist = ace.require("ace/ext/modelist").getModeForPath(filePath);
-      $("#mode").val(modelist.name);
-      editor.session.setMode(modelist.mode);
+      ace.config.loadModule("ace/ext/modelist", function (modelist) {
+        const mode = modelist.getModeForPath(filePath);
+        if (mode.name === "text" && !filePath.endsWith(".txt")) return;
+
+        $("#mode").val(mode.name);
+        editor.session.setMode(mode.mode);
+      });
     };
 
 
+    // Restore saved editor preferences, falling back to defaults for new users.
     function setOptions() {
       $("#keybindings").val(getUserPreference('keybindings') || "default");
       setKeyBinding();
-      $("#fontsize").val(getUserPreference('fontsize') || '12px');
+      $('#fontsize').val(getUserPreference('fontsize') || '14px');
       editor.setFontSize($("#fontsize option:selected").val());
       $("#mode").val(getUserPreference('mode') || "text");
       editor.session.setMode("ace/mode/" + $("#mode option:selected").val());
+      setModeFromModelist();
       const theme = resolveEditorTheme();
       $("#theme").val(theme);
       editor.setTheme(theme);
