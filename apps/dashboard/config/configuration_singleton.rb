@@ -108,6 +108,7 @@ class ConfigurationSingleton
       :default_profile                => nil,
       :facl_domain                    => nil,
       :google_analytics_tag_id        => nil,
+      :locales_root                   => '/etc/ood/config/locales',
       :module_file_dir                => nil,
       :native_vnc_login_host          => nil,
       :nsf_access_announcements_url   => 'https://support.access-ci.org/api/2.2/announcements',
@@ -346,11 +347,7 @@ class ConfigurationSingleton
   end
 
   def locale
-    (ENV['OOD_LOCALE'] || 'en').to_sym
-  end
-
-  def locales_root
-    Pathname.new(ENV['OOD_LOCALES_ROOT'] || "/etc/ood/config/locales")
+    (ENV['OOD_LOCALE'] || config.fetch(:locale, 'en')).to_sym
   end
 
   # Set the global configuration directory
