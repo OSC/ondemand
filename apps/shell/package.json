@@ -20,7 +20,7 @@
     "glob": "^14",
     "hbs": "^4.1.0",
     "js-yaml": "^4.1.1",
-    "minimatch": "^11.0.7",
+    "minimatch": "^11.0.8",
     "minimist": "^1.2.6",
     "node-notifier": "^8.0.1",
     "node-pty": "^1.0.0",
@@ -36,7 +36,7 @@
     "toidentifier": "1.0.1",
     "encodeurl": "2.0.0",
     "content-type": "2.0.0",
-    "minimatch": "11.0.7"
+    "minimatch": "11.0.8"
   },
   "devDependencies": {
     "jest": "^30"
