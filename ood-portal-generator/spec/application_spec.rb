@@ -270,14 +270,19 @@ describe OodPortalGenerator::Application do
         described_class.generate()
       end
 
-      it 'generates default dex configs from nil' do
-        # this simulates a config of 'dex: '. I.e., uncommented dex
+      it 'does not enable dex when dex is null' do
+        # dex: and dex: null both load as nil
         allow(described_class).to receive(:context).and_return({ dex: nil, oidc_crypto_passphrase: '0caaf24ab1a0c33440c06afe99df986365b0781f' })
-        expected_rendered = read_fixture('ood-portal.conf.dex')
-        expect(described_class.output).to receive(:write).with(expected_rendered)
-        expected_dex_yaml = read_fixture('dex.yaml.default').gsub('/etc/ood/dex', config_dir)
-        expect(described_class.dex_output).to receive(:write).with(expected_dex_yaml)
+        expect(described_class.output).to receive(:write).with(read_fixture('ood-portal.conf.default'))
+        expect(described_class.dex_output).not_to receive(:write)
         described_class.generate()
+      end
+
+      it 'does not raise when dex is null and dex is not installed' do
+        allow(OodPortalGenerator::Dex).to receive(:installed?).and_return(false)
+        allow(described_class).to receive(:context).and_return({ dex: nil })
+        expect(described_class.output).to receive(:write).with(read_fixture('ood-portal.conf.default'))
+        expect { described_class.generate }.not_to raise_error
       end
 
       it 'generates insecure default dex configs' do
@@ -540,7 +545,7 @@ describe OodPortalGenerator::Application do
       it 'raises an error when config is provided, but dex is not installed' do
         allow(OodPortalGenerator::Dex).to receive(:installed?).and_return(false)
         expect {
-          allow(described_class).to receive(:context).and_return({ dex: nil })
+          allow(described_class).to receive(:context).and_return({ dex: true })
           described_class.generate
         }.to(raise_error(ArgumentError, /You do not have dex installed/))
       end
