@@ -165,7 +165,7 @@ locale as we have automation in place to update the other locales when they have
   and set the attributes accordingly.
 * Simpler is better — if 30 lines of code can be written in 8, we prefer 8. Maintaining a large codebase
   like Open OnDemand introduces complexity, so concise code makes life easier for maintainers.
-* Prefer standard library errors like `StandardError`, `ArguementError` and so on. You should only ever
+* Prefer standard library errors like `StandardError`, `ArgumentError` and so on. You should only ever
   create a new named error type if the upper layer has to branch based on errors raised and standard
   library error types are insufficient.
 
