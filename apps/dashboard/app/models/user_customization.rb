@@ -6,6 +6,12 @@ class UserCustomization
   attr_reader :custom_files_favorites
 
   class << self
+    INSTANCE_MUTEX = Mutex.new
+
+    def instance
+      @customization ||= INSTANCE_MUTEX.synchronize { @instance ||= new }
+    end
+    
     # supported actions modify customization in a clear way, and raise if they fail
     def supported_actions
       [:add_files_favorite, :delete_files_favorite, :rename_files_favorite].freeze
@@ -19,10 +25,6 @@ class UserCustomization
       OodFilesApp.new.favorite_paths.map do |system_favorite| 
         {favorite: system_favorite, origin: :system}
       end + favorites_from_array(instance.custom_files_favorites)
-    end
-
-    def instance
-      @customization ||= new
     end
     
     private
