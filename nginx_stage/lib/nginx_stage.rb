@@ -207,6 +207,17 @@ module NginxStage
     end.compact
   end
 
+  # Serialize PUN startup and cleanup for one username.
+  def self.with_pun_start_lock(user:)
+    lock_path = "#{pun_config_path(user: user)}.lock"
+    FileUtils.mkdir_p File.dirname(lock_path)
+
+    File.open(lock_path, File::RDWR | File::CREAT, 0644) do |lock|
+      raise IOError, "cannot acquire PUN lock #{lock_path}" unless lock.flock(File::LOCK_EX)
+      yield
+    end
+  end
+
   # Get a hash of all the staged app configs
   # @example List of all staged app configs
   #   staged_apps
