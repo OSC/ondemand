@@ -16,6 +16,27 @@
   border: 5px solid rgb(51, 122, 183) !important;
 }
 
+// Hide the 'Type' header text when the table is narrow, since the column only holds icons.
+#directory-contents {
+  .type-header {
+    @include media-breakpoint-down(sm) {
+      display: none;
+    }
+
+    // the favorites sidebar moves beside the table at md, making the table narrow again
+    @include media-breakpoint-only(md) {
+      display: none;
+    }
+  }
+
+  // table-extended is set in data_table.js when the owner and mode columns are shown
+  &.table-extended .type-header {
+    @include media-breakpoint-down(lg) {
+      display: none;
+    }
+  }
+}
+
 //FIXME: jquery datatables lets us modify layout using "dom" but that doesn't let you specify anything
 // other than div elements; so we will merge these into one that can fit in a single div when we use a react component
 // that can manage state of both so when one is updated the other remains untouched
