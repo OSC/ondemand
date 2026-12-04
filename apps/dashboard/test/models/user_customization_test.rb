@@ -3,8 +3,6 @@
 require 'test_helper'
 
 class UserCustomizationTest < ActiveSupport::TestCase
-  THREAD_COUNT = 10
-
   def setup
     reset_customization
   end
@@ -68,7 +66,7 @@ class UserCustomizationTest < ActiveSupport::TestCase
     end
 
     # Now call instance across a bunch of threads and see how many are created
-    instances = Array.new(THREAD_COUNT) { Thread.new { slow_class.instance } }.map(&:value) 
+    instances = Array.new(10) { Thread.new { slow_class.instance } }.map(&:value) 
     assert_equal 1, instances.map(&:object_id).uniq.size
     assert_same instances.first, slow_class.instance
   end
