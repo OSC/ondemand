@@ -3,6 +3,7 @@
 require 'test_helper'
 require 'accessibility_helper'
 require_relative 'support/chrome_stale_visibility'
+require_relative 'support/quit_failed_selenium_driver'
 require_relative 'support/capybara_patch'
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
