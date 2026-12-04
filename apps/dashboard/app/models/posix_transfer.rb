@@ -128,12 +128,33 @@ class PosixTransfer < Transfer
       src = Pathname.new(cp_info[0])
       dest = Pathname.new(cp_info[1])
 
+      validate_copy_destination(src, dest)
       cp_r(src, dest)
     rescue => e
       Rails.logger.warn("error encountered during copy: #{e}")
       errors.add(:copy, e.message)
     end
   end
+
+  # Reject a destination that resolves to the source or one of its descendants.
+  def validate_copy_destination(src, dest)
+    return if src.symlink? || !src.directory?
+    return unless resolve_copy_destination(dest).ascend.include?(src.realpath)
+
+    raise ArgumentError, "cannot copy a directory into itself: #{src} to #{dest}"
+  end
+
+  # Resolve existing ancestors even when the destination's parents do not exist.
+  def resolve_copy_destination(path)
+    path.realdirpath
+  rescue Errno::ENOENT
+    parent = path.dirname
+    raise if parent == path
+
+    resolve_copy_destination(parent).join(path.basename)
+  end
+
+  private :validate_copy_destination, :resolve_copy_destination
 
   def cp_r(src, dest, original_src = nil)
     original_src = src if original_src.nil?
