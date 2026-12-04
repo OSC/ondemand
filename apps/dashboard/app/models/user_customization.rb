@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class UserCustomization
-  include Singleton
   include UserSettingStore
     
   attr_reader :custom_files_favorites
@@ -22,6 +21,10 @@ class UserCustomization
       end + favorites_from_array(instance.custom_files_favorites)
     end
 
+    def instance
+      @customization ||= new
+    end
+    
     private
 
     def favorites_from_array(favorites)
