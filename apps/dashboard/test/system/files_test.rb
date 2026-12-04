@@ -57,6 +57,35 @@ class FilesTest < ApplicationSystemTestCase
       assert_selector '.selected', count: 0
     end
   end
+
+  test 'type header hides at narrow widths based on owner and mode visibility' do
+    original_size = page.current_window.size
+
+    Dir.mktmpdir do |dir|
+      FileUtils.touch(File.join(dir, 'foo.txt'))
+      visit files_url(dir)
+      assert_selector '#directory-contents tbody .fa-file', count: 1
+      assert_type_header_visibility({ 500 => false, 700 => true, 800 => false, 1100 => true })
+
+      find('#show-owner-mode').click
+      assert_selector '#directory-contents th', text: 'Owner'
+      assert_type_header_visibility({ 500 => false, 800 => false, 1100 => true, 700 => false })
+
+      # the saved owner/mode choice is applied on page load
+      visit files_url(dir)
+      assert_selector '#directory-contents tbody .fa-file', count: 1
+      assert_type_header_visibility({ 700 => false })
+    end
+  ensure
+    page.current_window.resize_to(*original_size)
+  end
+
+  def assert_type_header_visibility(visibility_by_width)
+    visibility_by_width.each do |width, visible|
+      page.current_window.resize_to(width, 1400)
+      assert_selector '#directory-contents .type-header', visible: visible ? :visible : :hidden
+    end
+  end
   
   test 'visiting files app with bad directory does not duplicate errors' do
     bad_path = Rails.root / "nonexistent"
