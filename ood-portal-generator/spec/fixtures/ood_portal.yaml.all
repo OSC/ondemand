@@ -150,6 +150,16 @@ auth:
   - 'AuthType openid-connect'
   - 'Require valid-user'
 
+# List of custom connect-src locations to add the the
+# proxies' Content-Security-Policy header.
+# Example:
+#     custom_connect_sources:
+#       - 'https://my.custom.connect.edu/source/api'
+# Default: [] (no custom connect-src)
+custom_connect_sources:
+  - 'https://my.custom.connect.edu/source/api'
+  - 'https://other.custom.connect.edu/some/path'
+
 # Redirect user to the following URI when accessing root URI
 # Example:
 #     root_uri: '/my_uri'
