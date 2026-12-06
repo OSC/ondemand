@@ -87,6 +87,20 @@ icon: 'fas://test')
     end
   end
 
+  test 'launchers returns launchers for the project' do
+    Dir.mktmpdir do |tmp|
+      projects_path = Pathname.new(tmp)
+      project = create_project(projects_path, name: 'Launcher Project')
+      launcher = Launcher.new({ project_dir: project.directory, id: 'abcd1234', title: 'Test Launcher' })
+      assert launcher.save
+
+      launchers = project.launchers
+      assert_equal 1, launchers.size
+      assert_equal 'abcd1234', launchers.first.id
+      assert_equal 'Test Launcher', launchers.first.title
+    end
+  end
+  
   test 'creates project with directory override' do
     Dir.mktmpdir do |tmp|
       projects_root = Pathname.new(tmp)

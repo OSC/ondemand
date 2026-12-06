@@ -242,7 +242,40 @@ class Launcher
     File.writable?(form_path) || !shared?(form_path)
   end
 
+  def migrate_bc_num_nodes_to_auto_num_nodes!
+    return false unless self['bc_num_nodes']
+
+    has_auto = cacheless_attributes.any? { |attr| attr.id == 'auto_num_nodes' }
+    @smart_attributes = cacheless_attributes.filter_map do |attr|
+      if attr.id == 'bc_num_nodes'
+        next if has_auto
+
+        SmartAttributes::AttributeFactory.build_auto_num_nodes(attr.opts)
+      else
+        attr
+      end
+    end
+    @cacheless_attributes = @smart_attributes
+
+    return false unless save
+
+    migrate_cache_bc_num_nodes_to_auto_num_nodes!
+    true
+  end
+
   private
+
+  def migrate_cache_bc_num_nodes_to_auto_num_nodes!
+    return unless cache_file_exists?
+
+    opts = cached_values.dup
+    return unless opts.key?('bc_num_nodes')
+
+    value = opts.delete('bc_num_nodes')
+    opts['auto_num_nodes'] = value unless opts.key?('auto_num_nodes')
+    write_job_options_to_cache(opts)
+    @cached_values = nil
+  end
 
   def self.path(root_dir, launcher_id)
     unless launcher_id.to_s.match?(ID_REX)
