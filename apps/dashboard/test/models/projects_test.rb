@@ -88,6 +88,9 @@ icon: 'fas://test')
   end
 
   test 'launchers returns launchers for the project' do
+    stub_clusters
+    stub_sinfo
+
     Dir.mktmpdir do |tmp|
       projects_path = Pathname.new(tmp)
       project = create_project(projects_path, name: 'Launcher Project')
@@ -100,7 +103,7 @@ icon: 'fas://test')
       assert_equal 'Test Launcher', launchers.first.title
     end
   end
-  
+
   test 'creates project with directory override' do
     Dir.mktmpdir do |tmp|
       projects_root = Pathname.new(tmp)
