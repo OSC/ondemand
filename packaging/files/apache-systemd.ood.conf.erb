@@ -5,12 +5,16 @@ PrivateTmp=false
 ProtectHome=false
 ProtectSystem=false
 <% if apache_inaccessible_paths? -%>
-# Same as what ships with Ubuntu 26.04 but allows access to sudo files
+# Same as what ships with Ubuntu 26.04 but allows access to sudo files and
+# /etc/ssh. PUNs are started by Apache and inherit its sandbox, and ssh in
+# the shell app and to submit hosts needs ssh_config and ssh_known_hosts.
 InaccessiblePaths=
 InaccessiblePaths=/boot
 InaccessiblePaths=/root
-InaccessiblePaths=-/etc/ssh
 InaccessiblePaths=-/etc/apt
 InaccessiblePaths=-/etc/.git
 InaccessiblePaths=-/etc/.svn
+# PUNs inherit this seccomp filter too, and Node.js apps such as the shell
+# app need a JIT compiler.
+MemoryDenyWriteExecute=no
 <% end -%>

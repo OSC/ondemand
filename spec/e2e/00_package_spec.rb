@@ -46,9 +46,17 @@ describe 'OnDemand installed with packages' do
     it { is_expected.to be_file }
     if host_inventory['platform'] == 'ubuntu' && host_inventory['platform_version'].to_i >= 26
       its(:content) { is_expected.to match %r{InaccessiblePaths=} }
+      its(:content) { is_expected.not_to match %r{InaccessiblePaths=-?/etc/ssh} }
+      its(:content) { is_expected.to match(/^MemoryDenyWriteExecute=no$/) }
     else
       its(:content) { is_expected.not_to match %r{InaccessiblePaths=} }
     end
+  end
+
+  # PUNs are started by Apache and inherit the sandbox of its unit.
+  describe command("systemctl show --property=InaccessiblePaths,MemoryDenyWriteExecute #{apache_service}") do
+    its(:stdout) { is_expected.not_to match %r{/etc/ssh} }
+    its(:stdout) { is_expected.to include('MemoryDenyWriteExecute=no') }
   end
 
   describe file("/etc/systemd/system/#{apache_service}.service.d/ood-portal.conf") do
