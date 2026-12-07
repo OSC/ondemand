@@ -16,6 +16,39 @@ Changes are grouped by type:
 
 
 ## [Unreleased]
+Scope path selector favorites and errors to their own modal (#6214)\
+Wait for the allowlist ZIP download to finish (#6181)\
+Bump addressable from 2.9.1 to 2.10.0 in /apps/myjobs (#6222)\
+codify preferring stdlib error types (#6219)\
+Bump ws from 8.22.0 to 8.23.0 in /apps/shell (#6229)\
+Bump minimatch from 11.0.7 to 11.0.8 in /apps/shell (#6231)\
+Bump cross-spawn from 7.0.6 to 7.1.2 in /apps/shell (#6232)\
+Bump rack from 2.2.25 to 2.2.26 in /apps/myjobs (#6235)\
+Bump rack from 3.2.8 to 3.2.9 in /apps/dashboard (#6236)\
+Bump addressable from 2.9.0 to 2.10.0 in /apps/dashboard (#6230)\
+Refactor locale items to support ondemand.d configuration (#5960)\
+Bump glob from 14.0.2 to 14.0.6 in /apps/shell (#6216)\
+Sanitize the app description on interactive app forms (#6185)\
+Only enable default dex with true or empty hash (#6207)\
+Keep live PUNs running when session counting fails (#6041)\
+Update Localizations (#6210)\
+Bump minimatch from 11.0.1 to 11.0.7 in /apps/shell (#6217)\
+Add auto_queues coverage to launcher system tests (#6205)\
+Bump websocket-driver from 0.8.2 to 0.9.1 in /apps/myjobs (#6223)\
+Bump websocket-driver from 0.8.2 to 0.9.1 in /apps/dashboard (#6224)\
+Prefer connection.yml over Info for batch connect session connect info (#6158)\
+Add auto_num_nodes smart attribute (#5699)\
+Isolate Files console checks (#6055)\
+Add Dex client_remote_ip config so client IPs appear in Dex logs (#6148)\
+Stabilize duplicate-file upload and overwrite tests (#6015)\
+Increase file editor default font size to 14px (#6020)\
+lint a random file (#6218)\
+Scope temporary mod_ood_proxy values to Lua locals (#6072)\
+Enforce alphabetical order for configuration singleton *_configs hashes (#6204)\
+Lint a random file (#6208)\
+Update Changelog (#6209)\
+Reset cached user settings so Files favorites tests start empty (#6202)\
+patch capybara to fix ci and upgrade nginx and passenger (#6211)
 
 ### Added
 - Batch Connect app sidebar menus are now collapsible in [5321](https://github.com/OSC/ondemand/pull/5321).
