@@ -16,39 +16,6 @@ Changes are grouped by type:
 
 
 ## [Unreleased]
-Scope path selector favorites and errors to their own modal (#6214)\
-Wait for the allowlist ZIP download to finish (#6181)\
-Bump addressable from 2.9.1 to 2.10.0 in /apps/myjobs (#6222)\
-codify preferring stdlib error types (#6219)\
-Bump ws from 8.22.0 to 8.23.0 in /apps/shell (#6229)\
-Bump minimatch from 11.0.7 to 11.0.8 in /apps/shell (#6231)\
-Bump cross-spawn from 7.0.6 to 7.1.2 in /apps/shell (#6232)\
-Bump rack from 2.2.25 to 2.2.26 in /apps/myjobs (#6235)\
-Bump rack from 3.2.8 to 3.2.9 in /apps/dashboard (#6236)\
-Bump addressable from 2.9.0 to 2.10.0 in /apps/dashboard (#6230)\
-Refactor locale items to support ondemand.d configuration (#5960)\
-Bump glob from 14.0.2 to 14.0.6 in /apps/shell (#6216)\
-Sanitize the app description on interactive app forms (#6185)\
-Only enable default dex with true or empty hash (#6207)\
-Keep live PUNs running when session counting fails (#6041)\
-Update Localizations (#6210)\
-Bump minimatch from 11.0.1 to 11.0.7 in /apps/shell (#6217)\
-Add auto_queues coverage to launcher system tests (#6205)\
-Bump websocket-driver from 0.8.2 to 0.9.1 in /apps/myjobs (#6223)\
-Bump websocket-driver from 0.8.2 to 0.9.1 in /apps/dashboard (#6224)\
-Prefer connection.yml over Info for batch connect session connect info (#6158)\
-Add auto_num_nodes smart attribute (#5699)\
-Isolate Files console checks (#6055)\
-Add Dex client_remote_ip config so client IPs appear in Dex logs (#6148)\
-Stabilize duplicate-file upload and overwrite tests (#6015)\
-Increase file editor default font size to 14px (#6020)\
-lint a random file (#6218)\
-Scope temporary mod_ood_proxy values to Lua locals (#6072)\
-Enforce alphabetical order for configuration singleton *_configs hashes (#6204)\
-Lint a random file (#6208)\
-Update Changelog (#6209)\
-Reset cached user settings so Files favorites tests start empty (#6202)\
-patch capybara to fix ci and upgrade nginx and passenger (#6211)
 
 ### Added
 - Batch Connect app sidebar menus are now collapsible in [5321](https://github.com/OSC/ondemand/pull/5321).
@@ -91,7 +58,8 @@ patch capybara to fix ci and upgrade nginx and passenger (#6211)
   - OOD_DASHBOARD_2FA_URL in [6037](https://github.com/OSC/ondemand/pull/6037).
   - OOD_DASHBOARD_DOCS_URL in [6035](https://github.com/OSC/ondemand/pull/6035).
   - OOD_DASHBOARD_HELP_CUSTOM_URL in [6054](https://github.com/OSC/ondemand/pull/6054).
-  - OOD_DEVELOPER_DOCS_URL in [5949](https://github.com/OSC/ondemand/pull/5949)
+  - OOD_DEVELOPER_DOCS_URL in [5949](https://github.com/OSC/ondemand/pull/5949).
+  - OOD_LOCALE and OOD_LOCALES_ROOT in [5960](https://github.com/OSC/ondemand/pull/5960).
 - NSF Access outages widget in [5864](https://github.com/OSC/ondemand/pull/5864).
 - NSF announcements widget in [5875](https://github.com/OSC/ondemand/pull/5875).
 - Proxy locations now set a CSP header in [5832](https://github.com/OSC/ondemand/pull/5832).
@@ -103,6 +71,8 @@ patch capybara to fix ci and upgrade nginx and passenger (#6211)
 - File editor now sets syntax mode from the file extension in [6186](https://github.com/OSC/ondemand/pull/6186).
 - A link to the OOD Appverse can now be configured to appear in the navbar in [5978](https://github.com/OSC/ondemand/pull/5978).
 - Form items now respond to `disable_when_hidden` attribute in [6086](https://github.com/OSC/ondemand/pull/6086).
+- Add Dex client_remote_ip config so client IPs appear in Dex logs in [6148](https://github.com/OSC/ondemand/pull/6148).
+- Add auto_num_nodes smart attribute in [5699](https://github.com/OSC/ondemand/pull/5699).
 
 ### Fixed 
 - File/folder icons in file tables have better screen reader behavior in [5419](https://github.com/OSC/ondemand/pull/5419).
@@ -152,6 +122,7 @@ patch capybara to fix ci and upgrade nginx and passenger (#6211)
 - nginx_clean honors user selection and dry runs in [6045](https://github.com/OSC/ondemand/pull/6045).
 - .page-header class displays as intended in [6184](https://github.com/OSC/ondemand/pull/6184).
 - Invalid `form.yml.erb` files no longer cause expensive re-rendering in [5319](https://github.com/OSC/ondemand/pull/5319).
+- Favorites and errors in the path_selector work better with multiple path_selectors in [6214](https://github.com/OSC/ondemand/pull/6214).
 
 ### Changed
 - Packages no longer depend on rclone in [5436](https://github.com/OSC/ondemand/pull/5436).
@@ -167,6 +138,9 @@ patch capybara to fix ci and upgrade nginx and passenger (#6211)
 - File uploads now show error messages in [6059](https://github.com/OSC/ondemand/pull/6059).
 - e2e tests now login to the staging repos in [6090](https://github.com/OSC/ondemand/pull/6090).
 - File browser errors now attempt to redirect back to referrer in [6176](https://github.com/OSC/ondemand/pull/6176).
+- Upgrade nginx to 1.30.8 and passenger to 6.1.3 in [6211](https://github.com/OSC/ondemand/pull/6211).
+- App descriptions now sanitize their HTML in [6185](https://github.com/OSC/ondemand/pull/6185).
+- An empty or null dex configuration no longer enables default dex settings in [6207](https://github.com/OSC/ondemand/pull/6207).
 
 ## [4.2.6] - 2026-11-04
 
