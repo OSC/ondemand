@@ -149,6 +149,23 @@ class FilesTest < ApplicationSystemTestCase
              "favorite anchor (#{anchor_width}px) exceeds sidebar container (#{container_width}px)"
     end
   end
+  
+  # Regression test for #6228: a single long directory name used to overflow
+  # the files breadcrumbs even though path segments wrap between directories.
+  test 'long directory name in breadcrumbs stays within the container (regression #6228)' do
+    Dir.mktmpdir do |dir|
+      long_subdir = 'a' * 150
+      long_path = "#{dir}/#{long_subdir}"
+      `mkdir -p #{long_path}`
+
+      visit files_url(long_path)
+
+      container_width = find('#path-breadcrumbs').rect.width
+      segment_width = find('#path-breadcrumbs .breadcrumb-item', text: long_subdir).rect.width
+      assert segment_width <= container_width,
+             "breadcrumb segment (#{segment_width}px) exceeds breadcrumbs container (#{container_width}px)"
+    end
+  end
 
   test 'copying files' do
     visit files_url(Rails.root.to_s)
