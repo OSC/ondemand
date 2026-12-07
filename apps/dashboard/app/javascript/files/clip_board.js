@@ -161,11 +161,11 @@ class ClipBoard {
 
       // Create file list
       const listGroup = document.createElement('ul');
-      listGroup.className = 'd-flex flex-wrap gap-3 list-unstyled px-3 mb-0 clipboard-files';
+      listGroup.className = 'list-group list-group-horizontal flex-wrap';
 
       clipboard.files.forEach((file) => {
         const listItem = document.createElement('li');
-        listItem.className = 'text-break';
+        listItem.className = 'list-group-item border-0';
 
         const icon = document.createElement('span');
         const typeLabel = file.directory ? 'directory' : 'file';
