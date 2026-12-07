@@ -58,7 +58,8 @@ Changes are grouped by type:
   - OOD_DASHBOARD_2FA_URL in [6037](https://github.com/OSC/ondemand/pull/6037).
   - OOD_DASHBOARD_DOCS_URL in [6035](https://github.com/OSC/ondemand/pull/6035).
   - OOD_DASHBOARD_HELP_CUSTOM_URL in [6054](https://github.com/OSC/ondemand/pull/6054).
-  - OOD_DEVELOPER_DOCS_URL in [5949](https://github.com/OSC/ondemand/pull/5949)
+  - OOD_DEVELOPER_DOCS_URL in [5949](https://github.com/OSC/ondemand/pull/5949).
+  - OOD_LOCALE and OOD_LOCALES_ROOT in [5960](https://github.com/OSC/ondemand/pull/5960).
 - NSF Access outages widget in [5864](https://github.com/OSC/ondemand/pull/5864).
 - NSF announcements widget in [5875](https://github.com/OSC/ondemand/pull/5875).
 - Proxy locations now set a CSP header in [5832](https://github.com/OSC/ondemand/pull/5832).
@@ -70,6 +71,8 @@ Changes are grouped by type:
 - File editor now sets syntax mode from the file extension in [6186](https://github.com/OSC/ondemand/pull/6186).
 - A link to the OOD Appverse can now be configured to appear in the navbar in [5978](https://github.com/OSC/ondemand/pull/5978).
 - Form items now respond to `disable_when_hidden` attribute in [6086](https://github.com/OSC/ondemand/pull/6086).
+- Add Dex client_remote_ip config so client IPs appear in Dex logs in [6148](https://github.com/OSC/ondemand/pull/6148).
+- Add auto_num_nodes smart attribute in [5699](https://github.com/OSC/ondemand/pull/5699).
 
 ### Fixed 
 - File/folder icons in file tables have better screen reader behavior in [5419](https://github.com/OSC/ondemand/pull/5419).
@@ -119,6 +122,7 @@ Changes are grouped by type:
 - nginx_clean honors user selection and dry runs in [6045](https://github.com/OSC/ondemand/pull/6045).
 - .page-header class displays as intended in [6184](https://github.com/OSC/ondemand/pull/6184).
 - Invalid `form.yml.erb` files no longer cause expensive re-rendering in [5319](https://github.com/OSC/ondemand/pull/5319).
+- Favorites and errors in the path_selector work better with multiple path_selectors in [6214](https://github.com/OSC/ondemand/pull/6214).
 
 ### Changed
 - Packages no longer depend on rclone in [5436](https://github.com/OSC/ondemand/pull/5436).
@@ -134,6 +138,9 @@ Changes are grouped by type:
 - File uploads now show error messages in [6059](https://github.com/OSC/ondemand/pull/6059).
 - e2e tests now login to the staging repos in [6090](https://github.com/OSC/ondemand/pull/6090).
 - File browser errors now attempt to redirect back to referrer in [6176](https://github.com/OSC/ondemand/pull/6176).
+- Upgrade nginx to 1.30.8 and passenger to 6.1.3 in [6211](https://github.com/OSC/ondemand/pull/6211).
+- App descriptions now sanitize their HTML in [6185](https://github.com/OSC/ondemand/pull/6185).
+- An empty or null dex configuration no longer enables default dex settings in [6207](https://github.com/OSC/ondemand/pull/6207).
 
 ## [4.2.6] - 2026-11-04
 
