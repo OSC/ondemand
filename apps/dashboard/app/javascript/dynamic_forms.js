@@ -1004,12 +1004,21 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
     }
   });
 
+  const target = document.getElementById(targetId);
+  // a single select has nothing selected when all of its options were hidden
+  // before, so it needs an option chosen too once some are visible again.
+  const noneSelected = !target.multiple && target.selectedIndex === -1;
+
   // now that we've hidden/shown everything, let's choose what should now
   // be the current selected value.
-  // if you've hidden what _was_ selected.
-  if(hideSelectedValue !== undefined) {
-    let others = [...document.querySelectorAll(`#${targetId} option[value='${CSS.escape(hideSelectedValue)}']`)];
+  // if you've hidden what _was_ selected or nothing is selected.
+  if(hideSelectedValue !== undefined || noneSelected) {
+    let others = [];
     let newSelectedOption = undefined;
+
+    if(hideSelectedValue !== undefined) {
+      others = [...document.querySelectorAll(`#${targetId} option[value='${CSS.escape(hideSelectedValue)}']`)];
+    }
 
     // You have hidden what _was_ selected, so try to find a duplicate option that is visible
     if(others.length > 1) {
@@ -1040,8 +1049,12 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
       newSelectedOption.selected = true;
     }
     
-    // now that we're done, propagate this change to data-set or data-hide handlers
-    document.getElementById(targetId).dispatchEvent((new Event('change', { bubbles: true })));
+    // now that we're done, propagate this change to data-set or data-hide handlers.
+    // nothing changed if nothing was selected before or after, and firing anyway
+    // could loop forever between selects that hide each other's options.
+    if(hideSelectedValue !== undefined || newSelectedOption !== undefined) {
+      target.dispatchEvent((new Event('change', { bubbles: true })));
+    }
   }
 }
 

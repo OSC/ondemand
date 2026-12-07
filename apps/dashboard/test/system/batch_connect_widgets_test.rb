@@ -937,6 +937,48 @@ class BatchConnectWidgetsTest < ApplicationSystemTestCase
       assert_equal('3.11', find_value('python_version'))
     end
   end
+
+  test 'data-option-for- selects an option when options are shown after all were hidden' do
+    form = <<~HEREDOC
+      ---
+      cluster:
+        - owens
+      form:
+        - python_module
+        - python_version
+      attributes:
+        python_module:
+          widget: select
+          options:
+            - ['python-data', 'python-data']
+            - ['Custom module', 'custom']
+            - ['Custom path', 'custom_path']
+        python_version:
+          widget: select
+          options:
+            - ['3.10', '3.10', data-option-for-python-module-custom: false, data-option-for-python-module-custom-path: false]
+            - ['3.12', '3.12', data-option-for-python-module-custom: false, data-option-for-python-module-custom-path: false]
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      assert_equal('3.10', find_value('python_version'))
+
+      # hiding every option twice leaves nothing selected: the first time the
+      # browser falls back to the selected option itself, as it isn't disabled yet.
+      select('Custom module', from: bc_ele_id('python_module'))
+      select('Custom path', from: bc_ele_id('python_module'))
+      assert_equal('display: none;', find_option_style('python_version', '3.10'))
+      assert_equal('display: none;', find_option_style('python_version', '3.12'))
+
+      select('python-data', from: bc_ele_id('python_module'))
+      assert_equal('', find_option_style('python_version', '3.10'))
+      assert_equal('', find_option_style('python_version', '3.12'))
+      assert_equal('3.10', find_value('python_version'))
+    end
+  end
   
   test 'form element headers support markdown and html' do
     visit new_batch_connect_session_context_url('sys/bc_jupyter')
