@@ -989,7 +989,7 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
     if(hide) {
       if(option.selected) {
         option.selected = false;
-        hideSelectedValue = option.textContent;
+        hideSelectedValue = option.value;
       }
       var prefix = option.selected ? 'Selected' : '';
       ariaStream(`${prefix} option ${option.value} disabled for ${targetInfo}`);
