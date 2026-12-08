@@ -1,10 +1,7 @@
-<%#
+<!--
   Language switcher rendered inside the Help dropdown.
-  Each option POSTs to settings_path so the chosen locale is persisted
-  to the user's settings file (settings[locale]=<code>), mirroring the
-  profile-switching links. jquery-ujs turns data: { method: :post } into
-  a POST request.
-%>
+  Each option POSTs to user_customization_path so the chosen locale is saved
+-->
 <li class="dropdown-divider" role="separator"></li>
 <li class="dropdown-header"><%= t('dashboard.nav_language') %></li>
 <% locale_options.each do |name, loc| %>
