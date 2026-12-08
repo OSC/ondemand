@@ -8,6 +8,10 @@ class UserCustomizationTest < ApplicationSystemTestCase
     reset_customization
   end
 
+  def teardown
+    Singleton.__init__(UserCustomization)
+  end
+
   def reset_customization
     @customization = UserCustomization.send(:new)
     UserCustomization.stubs(:instance).returns(@customization)
