@@ -274,6 +274,7 @@ class DataTable {
         $('div.dt-search').prepend(`<label style="margin-right: 20px" for="show-dotfiles"><input type="checkbox" id="show-dotfiles" class="vertical-align-middle" ${this.getShowDotFiles() ? 'checked' : ''}> Show Dotfiles</label>`)
         $('div.dt-search').prepend(`<label style="margin-right: 14px" for="show-owner-mode"><input type="checkbox" id="show-owner-mode" class="vertical-align-middle" ${this.getShowOwnerMode() ? 'checked' : ''}> Show Owner/Mode</label>`)
 
+        this.updateShowOwnerModeVisibility();
         this.updateGlobus();
     }
 
@@ -367,6 +368,9 @@ class DataTable {
 
         this._table.column('owner:name').visible(visible);
         this._table.column('mode:name').visible(visible);
+
+        // files.scss uses this class to adjust breakpoints for the extra columns
+        $(CONTENTID).toggleClass('table-extended', visible);
     }
 
 
