@@ -3,8 +3,14 @@
 require 'application_system_test_case'
 
 class UserCustomizationTest < ApplicationSystemTestCase
-  def teardown
-    Singleton.__init__(UserCustomization)
+  def setup
+    init_locales
+    reset_customization
+  end
+
+  def reset_customization
+    @customization = UserCustomization.send(:new)
+    UserCustomization.stubs(:instance).returns(@customization)
   end
 
   def stub_system_favorites(dir)
@@ -29,7 +35,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       stub_system_favorites(dir)
       settings_file = File.join(dir, '.user_settings.txt')
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         visit files_url(Rails.root.to_s)
         tr = find('a', exact_text: 'config').ancestor('tr')
         tr.find('button.dropdown-toggle').click
@@ -83,7 +89,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       ]}.to_yaml
       File.write(settings_file, existing_yaml)
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         visit files_url('/')
         within(find('#favorites a', text: Rails.root.join('test').to_s).ancestor('div.input-group')) do
           find('a.rename-favorite').click
@@ -112,7 +118,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       ]}.to_yaml
       File.write(settings_file, existing_yaml)
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         visit files_url('/')
 
         assert_selector("#favorites li", count: 5)
@@ -141,7 +147,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       }.to_yaml)
 
       with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         original_size = page.current_window.size
 
         page.current_window.resize_to(992, 1024)
@@ -187,7 +193,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       ]}.to_yaml
       File.write(settings_file, existing_yaml)
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         # Can't find favorite error
         UserCustomization.instance.stubs(:find_favorite).returns(nil)
         visit files_url('/')
@@ -220,7 +226,6 @@ class UserCustomizationTest < ApplicationSystemTestCase
 
   # I18n.default_locale updates from OOD_LOCALE after initialization, so this re-sets it with the current env
   def init_locales
-    puts "Resetting default locale with #{ENV['OOD_LOCALE']}"
     I18n.default_locale = Configuration.locale
     I18n.locale = Configuration.locale
   end
@@ -230,8 +235,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       settings_file = File.join(dir, '.user_settings.txt')
       with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
         init_locales
-        Singleton.__init__(UserCustomization)
-        debug_singletons
+
         visit('/')
         find('a.dropdown-toggle', text: 'Aide').click #I18n.t('dashboard.nav_help_title')
         assert_selector('a.dropdown-toggle.show', text: 'Aide') #I18n.t('dashboard.nav_help_title')
@@ -255,8 +259,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       File.write(settings_file, { 'locale' => 'en' }.to_yaml)
       with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
         init_locales
-        Singleton.__init__(UserCustomization)
-        debug_singletons
+        reset_customization
         visit('/')
         find('a.dropdown-toggle', text: 'Help').click #I18n.t('dashboard.nav_help_title')
         assert_selector('a.dropdown-toggle.show', text: 'Help') #I18n.t('dashboard.nav_help_title')
@@ -269,6 +272,11 @@ class UserCustomizationTest < ApplicationSystemTestCase
         refute_selector('a.dropdown-toggle show')
         assert_selector('.alert-success', text: '设置已更新') #I18n.t('dashboard.settings_updated')
         assert_equal({'locale' => 'zh-CN'}.to_yaml, File.read(settings_file))
+        
+        find('a.dropdown-toggle', text: '帮助').click
+        find('button.dropdown-item[title="English"]').click
+        refute_selector('a.dropdown-toggle show')
+        assert_selector('.alert-success', text: 'Settings updated') #I18n.t('dashboard.settings_updated')
       end
     end
   end
@@ -279,8 +287,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       File.write(settings_file, { 'locale' => 'en' }.to_yaml)
       with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
         init_locales
-        Singleton.__init__(UserCustomization)
-        debug_singletons
+        reset_customization
         visit('/')
         find('a.dropdown-toggle', text: 'Help').click #I18n.t('dashboard.nav_help_title')
         assert_selector('a.dropdown-toggle.show', text: 'Help') #I18n.t('dashboard.nav_help_title')
@@ -299,9 +306,18 @@ class UserCustomizationTest < ApplicationSystemTestCase
     end
   end
 
-  # test 'does not render menu when only one locale is available' do
-  #   # Three cases for this, when supported_locales is single, invalid, or missing
-  #   ['en', ':', ''].each do |value|
-  #     with_modified_env({'OOD_SUPPORTED_LOCALES' => value}) do
-  #       Singleton.__init__(UserCustomization)
+  test 'does not render menu when only one locale is available' do
+    # Three cases for this, when supported_locales is single, invalid, or missing
+    ['en', ':', ''].each do |value|
+      with_modified_env({'OOD_SUPPORTED_LOCALES' => value}) do
+        reset_customization
+
+        visit('/')
+        find('a.dropdown-toggle', text: 'Help').click #I18n.t('dashboard.nav_help_title')
+        assert_selector('.dropdown-item', count: 1)
+        refute_selector('.dropdown-header', text: 'Language')
+        refute_selector('.dropdown-item', text: 'English')
+      end
+    end
+  end
 end
