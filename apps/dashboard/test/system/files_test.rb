@@ -210,6 +210,35 @@ class FilesTest < ApplicationSystemTestCase
     end
   end
 
+  test 'long error path in delete-failure collapsible detail stays within its container (regression #6097)' do
+    Dir.mktmpdir do |dir|
+      dir = Pathname.new(dir)
+      unwritable_dir = dir.join('a' * 150, 'unwritable')
+      unwritable_dir.mkpath
+      FileUtils.touch(unwritable_dir.join('victim.txt'))
+      `chmod -w #{unwritable_dir}`
+
+      visit files_url(unwritable_dir)
+      find('tbody a', exact_text: 'victim.txt').ancestor('tr').check
+      accept_alert do
+        find('#delete-btn').click
+      end
+
+      alert = find('.transfers-status .alert-danger', wait: MAX_WAIT)
+      alert.find('button', text: 'See details').click
+      find('.transfers-status .alert-danger .collapse.show pre.card-body', wait: MAX_WAIT)
+
+      pre_width = page.evaluate_script(<<~JS)
+        document.querySelector('.transfers-status .alert-danger .collapse.show pre.card-body')
+          .getBoundingClientRect().width
+      JS
+      assert pre_width <= page.evaluate_script('window.innerWidth'),
+             "error detail pre (#{pre_width}px) is wider than viewport (#{page.evaluate_script('window.innerWidth')}px); long path did not wrap"
+    ensure
+      `chmod +w #{unwritable_dir}` if unwritable_dir&.exist?
+    end
+  end
+
   test 'copying files' do
     visit files_url(Rails.root.to_s)
     ['app', 'config', 'manifest.yml'].each do |f|
