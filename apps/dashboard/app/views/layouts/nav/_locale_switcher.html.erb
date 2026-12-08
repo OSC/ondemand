@@ -11,7 +11,7 @@
           method: :post, title: name, role: 'menuitem',
           params: { user_customization: {set_locale: loc }},
         ) do %>
-      <% if loc == I18n.locale %>
+      <% if loc == I18n.locale.to_s %>
         <i class="fas fa-check fa-fw me-1" aria-hidden="true"></i>
       <% else %>
         <i class="fa-fw me-1" aria-hidden="true"></i>
