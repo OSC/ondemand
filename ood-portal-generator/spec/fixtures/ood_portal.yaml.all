@@ -421,7 +421,7 @@ register_root: '/var/www/ood/register'
 
 # Dex configurations, values inside the "dex" structure are directly used to configure Dex
 # If the value for "dex" key is false or null, Dex support is disabled
-# Dex support will auto-enable if ondemand-dex package is installed
+# Dex support will enable if ondemand-dex package is installed and "dex" is true or a mapping
 #dex:
   # Default based on if ssl key for ood-portal-generator is defined
 #  ssl: false

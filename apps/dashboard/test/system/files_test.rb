@@ -8,14 +8,26 @@ class FilesTest < ApplicationSystemTestCase
   def setup
     FileUtils.rm_rf(DOWNLOAD_DIRECTORY.to_s)
     FileUtils.mkdir_p(DOWNLOAD_DIRECTORY.to_s)
+  end
 
-    # we want to clear the console logs from any previous test.
-    Capybara.current_session.quit
+  # Leave fixtures available if the browser reset fails before requests drain.
+  def after_teardown
+    super
+    FileUtils.remove_entry(@upload_fixture_directory) if @upload_fixture_directory
+  end
+
+  # Retain upload fixtures for pending table reloads until Rails resets the browser.
+  def with_upload_fixture_directory
+    @upload_fixture_directory = Dir.mktmpdir
+    yield @upload_fixture_directory
   end
 
   test "visiting files app doesn't raise js errors" do
+    # Start with a fresh browser so this test only sees its own console messages.
+    Capybara.current_session.quit
     visit files_url(Rails.root.to_s)
 
+    assert_selector '#directory-contents tbody a', exact_text: 'app'
     messages = page.driver.browser.logs.get(:browser)
     content = messages.join("\n")
     assert_equal 0, messages.length, "console error messages include:\n\n#{content}\n\n"
@@ -151,6 +163,23 @@ class FilesTest < ApplicationSystemTestCase
              "favorite anchor (#{anchor_width}px) exceeds sidebar container (#{container_width}px)"
     end
   end
+  
+  # Regression test for #6228: a single long directory name used to overflow
+  # the files breadcrumbs even though path segments wrap between directories.
+  test 'long directory name in breadcrumbs stays within the container (regression #6228)' do
+    Dir.mktmpdir do |dir|
+      long_subdir = 'a' * 150
+      long_path = "#{dir}/#{long_subdir}"
+      `mkdir -p #{long_path}`
+
+      visit files_url(long_path)
+
+      container_width = find('#path-breadcrumbs').rect.width
+      segment_width = find('#path-breadcrumbs .breadcrumb-item', text: long_subdir).rect.width
+      assert segment_width <= container_width,
+             "breadcrumb segment (#{segment_width}px) exceeds breadcrumbs container (#{container_width}px)"
+    end
+  end
 
   test 'copying files' do
     visit files_url(Rails.root.to_s)
@@ -186,6 +215,26 @@ class FilesTest < ApplicationSystemTestCase
 
       sleep 6 # need to guarantee that this disappears after 5 seconds.
       assert_selector 'span', text: '100% copy files', count: 0
+    end
+  end
+
+  test 'clipboard stays on screen above the favorites when copying many files' do
+    Dir.mktmpdir do |dir|
+      100.times { |i| FileUtils.touch("#{dir}/file_#{i}.txt") }
+
+      visit files_url(dir)
+      find('#select_all').click
+      find('#copy-move-btn').click
+      assert_selector '#clipboard li', count: 100
+
+      # only one clipboard, spanning the page above the favorites and table
+      assert_selector '#clipboard', count: 1
+      assert find('#clipboard').rect.y < find('#favorites').rect.y
+
+      # the file list scrolls so the copy and move buttons stay on screen
+      buttons_bottom = evaluate_script("document.getElementById('clipboard-move-to-dir').getBoundingClientRect().bottom")
+      window_height = evaluate_script('window.innerHeight')
+      assert buttons_bottom < window_height, "clipboard buttons (#{buttons_bottom}px) are below the window"
     end
   end
 
@@ -615,50 +664,71 @@ class FilesTest < ApplicationSystemTestCase
     assert_selector('.uppy-StatusBar-actions span', text: 'Duplicate files identified. Uploading these files will overwrite existing content.')
   end
 
+  # Wait for the upload result using one timeout for modal closure and file contents.
+  def assert_upload_complete(expected_contents, wait: MAX_WAIT)
+    page.document.synchronize(wait) do
+      page.document.assert_no_selector('.uppy-Dashboard--modal', visible: true, wait: 0)
+      observed = expected_contents.keys.to_h do |path|
+        [path, File.file?(path) ? File.read(path) : nil]
+      end
+      # Capybara retries ExpectationNotMet, but not Minitest assertions.
+      # A content mismatch may be temporary while the upload completes.
+      unless observed == expected_contents
+        raise Capybara::ExpectationNotMet,
+              "Expected uploaded contents #{expected_contents.inspect}; observed #{observed.inspect}"
+      end
+    end
+  rescue Capybara::ExpectationNotMet => e
+    # Report an exhausted retry as a test assertion failure, not an error.
+    flunk e.message
+  end
+
   test 'uploading duplicate files' do
-    Dir.mktmpdir do |dir|
+    with_upload_fixture_directory do |dir|
       File.stubs(:umask).returns(18) # ensure default umask is 644
       upload_dir = File.join(dir, 'upload')
-      FileUtils.mkpath(upload_dir)
 
-      src_file = "#{dir}/testfile.sh"
+      src_file = "#{dir}/original/testfile.sh"
+      replacement_file = "#{dir}/replacement/testfile.sh"
       upload_file = "#{upload_dir}/testfile.sh"
-      `echo 'here some initial content' > #{src_file}`
+      FileUtils.mkdir_p([upload_dir, File.dirname(src_file), File.dirname(replacement_file)])
+      initial_content = "here some initial content\n"
+      replacement_content = "#{initial_content}and some more content\n"
+      File.write(src_file, initial_content)
+      File.write(replacement_file, replacement_content)
 
       visit files_url(upload_dir)
       find('#upload-btn').click
       assert_selector('.uppy-Dashboard-AddFiles')
 
       attach_file 'files[]', src_file, visible: false, match: :first
-      find('.uppy-StatusBar-actionBtn--upload', wait: MAX_WAIT).click
+      within('.uppy-Dashboard--modal', visible: true) do
+        find('.uppy-StatusBar-actionBtn--upload', wait: MAX_WAIT).click
+      end
+      assert_upload_complete({ upload_file => initial_content })
       assert_selector('tbody a', exact_text: File.basename(src_file))
-      assert File.exist?(upload_file)
-      assert_equal File.read(src_file), File.read(upload_file)
       assert_equal(33_188, File.stat(upload_file).mode) # default 644
 
       # now change the permissions and verify
-      `chmod 755 #{upload_file}`
+      File.chmod(0o755, upload_file)
       assert_equal(33_261, File.stat(upload_file).mode) # now 755
 
-      # add something more to the original file
-      `echo 'and some more content' >> #{src_file}`
-
-      # upload the file again
+      # Use a fresh file with the same name so the browser selects new contents.
       find('#upload-btn').click
       assert_selector('.uppy-Dashboard-AddFiles')
-      attach_file 'files[]', src_file, visible: false, match: :first
+      attach_file 'files[]', replacement_file, visible: false, match: :first
       assert_selector(".uppy-Dashboard-Item-name[title='#{File.basename(src_file)}']")
       assert_selector(".uppy-Dashboard-Item.bg-danger.rounded.p-2")
       assert_overwrite_buttons
 
-      click_on('Upload and Overwrite')
-      refute_selector('.uppy-Dashboard-AddFiles')
+      within('.uppy-Dashboard--modal', visible: true) do
+        click_on('Upload and Overwrite')
+      end
+      assert_upload_complete({ upload_file => replacement_content })
       assert_selector('tbody a', exact_text: File.basename(src_file))
 
       # and it's still there, now with new content and it keeps the 755 permissions
-      assert File.exist?(upload_file)
-      assert_equal File.read(src_file), File.read(upload_file)
-      assert_equal File.stat(upload_file).mode, 33_261 # still 755
+      assert_equal 33_261, File.stat(upload_file).mode # still 755
     end
   end
 
@@ -807,7 +877,7 @@ class FilesTest < ApplicationSystemTestCase
   HEREDOC
 
   test 'uploading duplicate files within directories' do
-    Dir.mktmpdir do |dir|
+    with_upload_fixture_directory do |dir|
       upload_dir = File.join(dir, 'upload')
       FileUtils.mkpath(upload_dir)
 
@@ -824,8 +894,9 @@ class FilesTest < ApplicationSystemTestCase
 
       src_files = [src_file_1, src_file_2, src_file_3, src_file_4, src_file_5]
       src_files.each_with_index do |file, index|
-        `echo 'some content in file #{index + 1}' > #{file}`
+        File.write(file, "some content in file #{index + 1}\n")
       end
+      initial_contents = src_files.to_h { |file| [File.join(target_dir, File.basename(file)), File.read(file)] }
 
       visit files_url(upload_dir)
       find('#upload-btn').click
@@ -834,16 +905,15 @@ class FilesTest < ApplicationSystemTestCase
       # in order to find the directory input, we have to swap so that it is first in the DOM
       page.execute_script(SWAP_FILE_INPUT_SCRIPT)
       attach_file 'files[]', src_dir, visible: false, match: :first
-      assert_selector('.uppy-StatusBar-actionBtn--upload', text: 'Upload 5 files')
-      click_on('Upload 5 files')
+      within('.uppy-Dashboard--modal', visible: true) do
+        click_on('Upload 5 files')
+      end
+      assert_upload_complete(initial_contents)
 
       assert_selector('tbody a', exact_text: File.basename(src_dir))
       click_on(File.basename(src_dir))
       src_files.each do |file|
         assert_selector('tbody a', exact_text: File.basename(file))
-        target_path = File.join(target_dir, File.basename(file))
-        assert File.exist?(target_path)
-        assert_equal File.read(file), File.read(target_path)
       end
 
       # Delete one file so we can re-upload it later
@@ -859,8 +929,12 @@ class FilesTest < ApplicationSystemTestCase
 
       # add new content to each file
       src_files.each do |file|
-        `echo ' and some new content too!' >> #{file}`
+        File.write(file, " and some new content too!\n", mode: 'a')
       end
+      # Only the missing file gets new contents; existing files must stay unchanged.
+      safe_upload_contents = initial_contents.merge(
+        File.join(target_dir, File.basename(deleted_file)) => File.read(deleted_file)
+      )
 
       # upload the directory again
       find('#upload-btn').click
@@ -872,23 +946,17 @@ class FilesTest < ApplicationSystemTestCase
       assert_selector(".uppy-Dashboard-Item:not(.bg-danger)", count: 1)
       assert_overwrite_buttons
 
-      click_on('Upload New Files')
-      assert_selector('tbody a', exact_text: File.basename(src_dir))
-      # only the file we deleted has updated content
-      src_files.each do |file|
-        target_path = File.join(target_dir, File.basename(file))
-        assert File.exist?(target_path)
-        if file == deleted_file
-          assert_equal File.read(file), File.read(target_path)
-        else
-          assert File.read(file) != File.read(target_path), message: "expected #{File.read(file)} to have more content than #{File.read(target_path)}"
-        end
+      within('.uppy-Dashboard--modal', visible: true) do
+        click_on('Upload New Files')
       end
+      assert_upload_complete(safe_upload_contents)
+      assert_selector('tbody a', exact_text: File.basename(src_dir))
 
       # repeat the process but overwrite this time
       src_files.each do |file|
-        `echo ' and some even newer content!' >> #{file}`
+        File.write(file, " and some even newer content!\n", mode: 'a')
       end
+      overwrite_contents = src_files.to_h { |file| [File.join(target_dir, File.basename(file)), File.read(file)] }
 
       find('#upload-btn').click
       assert_selector('.uppy-Dashboard-AddFiles')
@@ -897,14 +965,14 @@ class FilesTest < ApplicationSystemTestCase
       assert_selector(".uppy-Dashboard-Item.bg-danger.rounded.p-2", count: 5)
       assert_overwrite_buttons
 
-      click_on('Upload and Overwrite')
+      within('.uppy-Dashboard--modal', visible: true) do
+        click_on('Upload and Overwrite')
+      end
+      assert_upload_complete(overwrite_contents)
       assert_selector('tbody a', exact_text: File.basename(src_dir))
       click_on(File.basename(src_dir))
       src_files.each do |file|
         assert_selector('tbody a', exact_text: File.basename(file))
-        target_path = File.join(target_dir, File.basename(file))
-        assert File.exist?(target_path)
-        assert_equal File.read(file), File.read(target_path)
       end
     end
   end
@@ -927,7 +995,7 @@ class FilesTest < ApplicationSystemTestCase
 
       src_files = [src_file_1, src_file_2, src_file_3, src_file_4, src_file_5]
       src_files.each_with_index do |file, index|
-        `echo 'some content in file #{index + 1}' > #{file}`
+        File.write(file, "some content in file #{index + 1}\n")
       end
 
       visit files_url(upload_dir)
@@ -937,7 +1005,6 @@ class FilesTest < ApplicationSystemTestCase
       # in order to find the directory input, we have to swap so that it is first in the DOM
       page.execute_script(SWAP_FILE_INPUT_SCRIPT)
       attach_file 'files[]', src_dir, visible: false, match: :first
-      assert_selector('.uppy-StatusBar-actionBtn--upload', text: 'Upload 5 files')
       click_on('Upload 5 files')
 
       assert_selector('tbody a', exact_text: File.basename(src_dir))
@@ -1095,6 +1162,100 @@ class FilesTest < ApplicationSystemTestCase
     end
   end
 
+  # Verify the larger default without overriding a user's saved font size.
+  test 'file editor defaults to 14px and preserves font size preferences' do
+    OodAppkit.stubs(:editor).returns(OodAppkit::Urls::Editor.new(title: 'Editor', base_url: '/files'))
+
+    Dir.mktmpdir do |directory|
+      file_path = File.join(directory, 'foo.txt')
+      FileUtils.touch(file_path)
+
+      visit(files_url(directory))
+
+      file_row = find('a', exact_text: File.basename(file_path)).ancestor('tr')
+      file_row.find('button.dropdown-toggle').click
+      file_row.find('.edit-file').click
+
+      assert_selector(:select, 'Font Size', selected: '14px')
+      assert_selector('#editor', style: { 'font-size' => '14px' })
+
+      select('12px', from: 'Font Size')
+      assert_selector('#editor', style: { 'font-size' => '12px' })
+
+      page.refresh
+
+      assert_selector(:select, 'Font Size', selected: '12px')
+      assert_selector('#editor', style: { 'font-size' => '12px' })
+    end
+  end
+
+  def open_editor(filename)
+    row = find('a', exact_text: filename).ancestor('tr')
+    row.find('button.dropdown-toggle').click
+    row.find('.edit-file').click
+  end
+
+  # evaluate_script prefixes the script with `return`, so this has to be one expression.
+  def editor_mode_id
+    page.evaluate_script(<<~JS)
+      (function() {
+        var editorElement = document.querySelector('#editor');
+        var editor = editorElement && editorElement.env && editorElement.env.editor;
+        return editor ? editor.session.getMode().$id : null;
+      })()
+    JS
+  end
+
+  def assert_editor_mode(mode_name)
+    Selenium::WebDriver::Wait.new(timeout: MAX_WAIT).until do
+      editor_mode_id == "ace/mode/#{mode_name}"
+    end
+    assert_selector("#mode option[value='#{mode_name}']:checked")
+  end
+
+  test 'edit file sets syntax mode from the file extension' do
+    OodAppkit.stubs(:files).returns(OodAppkit::Urls::Files.new(title: 'Files', base_url: '/files'))
+    OodAppkit.stubs(:editor).returns(OodAppkit::Urls::Editor.new(title: 'Editor', base_url: '/files'))
+
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, 'foo.sh'), "foobar\n")
+
+      visit files_url(dir)
+      open_editor('foo.sh')
+
+      assert_editor_mode('sh')
+      assert_selector('#save-button:disabled')
+    end
+  end
+
+  test 'edit file keeps the preferred mode for an unknown extension' do
+    OodAppkit.stubs(:files).returns(OodAppkit::Urls::Files.new(title: 'Files', base_url: '/files'))
+    OodAppkit.stubs(:editor).returns(OodAppkit::Urls::Editor.new(title: 'Editor', base_url: '/files'))
+
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, 'job.out'), "foobar\n")
+      File.write(File.join(dir, 'foo.sh'), "foobar\n")
+      File.write(File.join(dir, 'notes.txt'), "foobar\n")
+
+      visit files_url(dir)
+      open_editor('job.out')
+      select 'Python', from: 'mode'
+      assert_editor_mode('python')
+
+      visit files_url(dir)
+      open_editor('foo.sh')
+      assert_editor_mode('sh')
+
+      visit files_url(dir)
+      open_editor('notes.txt')
+      assert_editor_mode('text')
+
+      visit files_url(dir)
+      open_editor('job.out')
+      assert_editor_mode('python')
+    end
+  end
+
   test 'file editor reports errors' do
     OodAppkit.stubs(:files).returns(OodAppkit::Urls::Files.new(title: 'Files', base_url: '/files'))
     OodAppkit.stubs(:editor).returns(OodAppkit::Urls::Editor.new(title: 'Editor', base_url: '/files'))
@@ -1216,8 +1377,9 @@ class FilesTest < ApplicationSystemTestCase
       find('tbody a', exact_text: 'test_dir').ancestor('tr').click
       click_on('Download')
 
-      sleep 5 # give it enough time to download
-      assert(File.exist?(zip_file), "#{zip_file} was never downloaded!")
+      Selenium::WebDriver::Wait.new(timeout: MAX_WAIT, message: "Timed out waiting for a valid ZIP at #{zip_file}").until do
+        File.exist?(zip_file) && system('unzip', '-t', zip_file.to_s, out: File::NULL, err: File::NULL)
+      end
 
       # unzip all the files you downloaded into a new tmp directory and iterate
       # though them. Verify that the file you downloaded exists in the original tmpdir 'dir'.
@@ -1311,20 +1473,25 @@ class FilesTest < ApplicationSystemTestCase
     File.delete(zip_file) if File.exist?(zip_file)
 
     Dir.mktmpdir do |dir|
-      allowed_dir = "#{dir}/allowed"
-      with_modified_env({ OOD_ALLOWLIST_PATH: dir }) do
-        `mkdir -p #{allowed_dir}/real_directory`
-        `touch #{allowed_dir}/real_file`
-        `touch #{allowed_dir}/real_directory/other_real_file`
-        `ln -s #{Rails.root.join('README.md')} #{allowed_dir}/sym_linked_file`
-        `ln -s #{Rails.root} #{allowed_dir}/sym_linked_directory`
+      browse_dir = File.join(dir, 'browse')
+      allowed_dir = File.join(browse_dir, 'allowed')
+      outside_dir = File.join(dir, 'outside')
+      with_modified_env({ OOD_ALLOWLIST_PATH: browse_dir }) do
+        FileUtils.mkdir_p([File.join(allowed_dir, 'real_directory'), outside_dir])
+        FileUtils.touch(File.join(allowed_dir, 'real_file'))
+        FileUtils.touch(File.join(allowed_dir, 'real_directory', 'other_real_file'))
+        outside_file = File.join(outside_dir, 'outside.txt')
+        FileUtils.touch(outside_file)
+        File.symlink(outside_file, File.join(allowed_dir, 'sym_linked_file'))
+        File.symlink(outside_dir, File.join(allowed_dir, 'sym_linked_directory'))
 
-        visit files_url(dir)
+        visit files_url(browse_dir)
         find('tbody a', exact_text: 'allowed').ancestor('tr').click
         click_on('Download')
 
-        sleep 5 # give it enough time to download
-        assert(File.exist?(zip_file), "#{zip_file} was never downloaded!")
+        Selenium::WebDriver::Wait.new(timeout: MAX_WAIT, message: "Timed out waiting for a valid ZIP at #{zip_file}").until do
+          File.file?(zip_file) && system('unzip', '-t', zip_file.to_s, out: File::NULL, err: File::NULL)
+        end
 
         Dir.mktmpdir do |unzip_tmp_dir|
           `cd #{unzip_tmp_dir}; unzip #{zip_file}`
@@ -1396,7 +1563,7 @@ class FilesTest < ApplicationSystemTestCase
       dir_links = dir_row.all('td > div.btn-group > ul > li > a').map(&:text)
 
       assert_equal(['View', 'Edit', 'Rename', 'Download', 'Delete'], file_links)
-      assert_equal(['Rename', 'Download', 'Delete'], dir_links)
+      assert_equal(['Rename', 'Download', 'Favorite', 'Delete'], dir_links)
     end
   end
   

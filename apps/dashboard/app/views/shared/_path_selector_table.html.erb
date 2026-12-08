@@ -36,7 +36,7 @@
             <div class="col-sm-5">
               <div class="panel panel-default">
                 <div class="panel-heading">Favorites</div>
-                <div id="favorites" class="list-group text-nowrap">
+                <div class="list-group text-nowrap" data-favorites>
                   <% homedir = FavoritePath.new(Dir.home, title:I18n.t('dashboard.home_directory')) %>
                   <%= render(partial: 'batch_connect/session_contexts/favorites', collection: favorites.unshift(homedir), as: :path) %>
                 </div>
@@ -50,7 +50,7 @@
                 </ol>
               </nav>
 
-              <div class="d-none alert alert-danger" role="alert" id="forbidden-warning" aria-live="assertive">
+              <div class="d-none alert alert-danger" role="alert" aria-live="assertive" data-forbidden-warning>
                 <%= t('dashboard.batch_connect_sessions_path_selector_forbidden_error') %>
               </div>
 

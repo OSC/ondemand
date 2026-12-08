@@ -487,7 +487,7 @@
 
 # Dex configurations, values inside the "dex" structure are directly used to configure Dex
 # If the value for "dex" key is false or null, Dex support is disabled
-# Dex support will auto-enable if ondemand-dex package is installed
+# Dex support will enable if ondemand-dex package is installed and "dex" is true or a mapping
 #dex:
   # Default based on if ssl key for ood-portal-generator is defined
 #  ssl: false
@@ -498,6 +498,11 @@
   # tls_cert and tls_key take OnDemand configured values for ssl and copy keys to /etc/ood/dex maintaining file names
 #  tls_cert: null
 #  tls_key: null
+#  # Sets web -> clientRemoteIP in the Dex configuration (client IPs in Dex logs)
+#  client_remote_ip:
+#    header: X-Forwarded-For
+#    trustedProxies:
+#      - 127.0.0.1/32
 #  storage_file: /etc/ood/dex/dex.db
 #  grpc: null
 #  expiry: null

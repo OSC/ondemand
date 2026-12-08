@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'html_helper'
 
 class NavTest < ActionDispatch::IntegrationTest
   test 'default for app to open in new window' do
@@ -195,6 +196,15 @@ class NavTest < ActionDispatch::IntegrationTest
       end
   end
 
+  test 'help dropdown uses the configured support URL' do
+    Configuration.stubs(:dashboard_support_url).returns('/configured-support')
+
+    get('/')
+
+    assert_response(:success)
+    assert_select 'nav a[href="/configured-support"]', text: I18n.t('dashboard.nav_help_support')
+  end
+
   test 'user button should render' do
     CurrentUser.stubs(:name).returns('me')
     get('/')
@@ -216,4 +226,31 @@ class NavTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test 'help menu omits Appverse link when appverse_url is unset' do
+    SysRouter.stubs(:base_path).returns(Rails.root.join('test/fixtures/sys'))
+    Configuration.stubs(:appverse_url).returns(nil)
+
+    get root_path
+    assert_response :success
+
+    menu_links = css_select(dropdown_list('Help'), 'a')
+    appverse_link = menu_links.find { |link| link.text.include?('Appverse') }
+
+    assert_nil appverse_link
+  end
+
+  test 'help menu includes Appverse link when appverse_url is set' do
+    SysRouter.stubs(:base_path).returns(Rails.root.join('test/fixtures/sys'))
+    Configuration.stubs(:appverse_url).returns('https://ondemand.connectci.org/appverse')
+
+    get root_path
+    assert_response :success
+
+    menu_links = css_select(dropdown_list('Help'), 'a')
+    appverse_link = menu_links.find { |link| link.text.include?('Appverse') }
+
+    assert appverse_link, 'Appverse link not found in Help menu'
+    assert_equal 'https://ondemand.connectci.org/appverse', appverse_link['href']
+    assert_equal '_blank', appverse_link['target']
+  end
 end

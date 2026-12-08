@@ -1509,6 +1509,89 @@ class BatchConnectTest < ApplicationSystemTestCase
       assert_nil account_wrapper['data-hide-by-default']
     end
   end
+
+  test 'disable_when_hidden disables select and skips data-set while hidden' do
+    form = <<~HEREDOC
+      ---
+      cluster:
+        - owens
+      form:
+        - gpu_count
+        - gpu_node_type
+        - node_type
+      attributes:
+        gpu_count:
+          widget: number_field
+          value: 0
+        gpu_node_type:
+          widget: select
+          hide_by_default: true
+          disable_when_hidden: true
+          options:
+            - ['Type A', 'type_a', data-set-gpu-count: 2]
+            - ['Type B', 'type_b', data-set-gpu-count: 4]
+        node_type:
+          widget: select
+          options:
+            - ['Standard', 'standard']
+            - ['GPU', 'gpu', data-hide-gpu-node-type: false]
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      assert_selector("##{bc_ele_id('gpu_node_type')}", visible: :hidden)
+      assert find("##{bc_ele_id('gpu_node_type')}", visible: :hidden).disabled?
+      assert_equal '0', find_value('gpu_count')
+
+      select 'GPU', from: bc_ele_id('node_type')
+      assert_selector("##{bc_ele_id('gpu_node_type')}")
+      refute find("##{bc_ele_id('gpu_node_type')}").disabled?
+
+      select 'Type B', from: bc_ele_id('gpu_node_type')
+      assert_equal '4', find_value('gpu_count')
+
+      select 'Standard', from: bc_ele_id('node_type')
+      assert_selector("##{bc_ele_id('gpu_node_type')}", visible: :hidden)
+      assert find("##{bc_ele_id('gpu_node_type')}", visible: :hidden).disabled?
+      assert_equal '4', find_value('gpu_count')
+    end
+  end
+
+  test 'data-set still applies to hidden_field widgets' do
+    form = <<~HEREDOC
+      ---
+      cluster:
+        - owens
+      form:
+        - account
+        - classroom
+      attributes:
+        account:
+          widget: hidden_field
+          value: ''
+        classroom:
+          widget: select
+          options:
+            - ['Physics', 'physics', data-set-account: 'phy3005']
+            - ['Astronomy', 'astronomy', data-set-account: 'ast1001']
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      account = find("##{bc_ele_id('account')}", visible: :hidden)
+      assert_equal 'hidden', account[:type]
+      refute account.disabled?
+      assert_equal 'phy3005', find_value('account')
+
+      select 'Astronomy', from: bc_ele_id('classroom')
+      assert_equal 'ast1001', find_value('account')
+      refute find("##{bc_ele_id('account')}", visible: :hidden).disabled?
+    end
+  end
   
   def data_help_basic_test(form)
     Dir.mktmpdir do |dir|
@@ -3281,9 +3364,55 @@ class BatchConnectTest < ApplicationSystemTestCase
 
   def get_favorites
     # For debugging flaky tests
-    all('#favorites a', wait: 30)
+    all('[data-favorites] a', wait: 30)
     # puts "FAVORITES: "
     # puts favorites.map{|i| i['innerHTML']}.join('')
+  end
+
+  test 'path selector favorites and errors work in every path selector on the form' do
+    Dir.mktmpdir do |dir|
+      favorite_dir = "#{dir}/favorite"
+      FileUtils.mkdir_p(favorite_dir)
+      FileUtils.touch("#{favorite_dir}/macro.java")
+
+      with_modified_env({ OOD_ALLOWLIST_PATH: dir }) do
+        form = <<~HEREDOC
+          ---
+          cluster:
+            - owens
+          form:
+            - sim
+            - macro
+          attributes:
+            sim:
+              widget: 'path_selector'
+              directory: '#{dir}'
+              favorites:
+                - '#{favorite_dir}'
+                - '/'
+            macro:
+              widget: 'path_selector'
+              directory: '#{dir}'
+              favorites:
+                - '#{favorite_dir}'
+                - '/'
+        HEREDOC
+
+        make_bc_app(dir, form)
+        visit new_batch_connect_session_context_url('sys/app')
+
+        # Use the second path selector on the form to make sure its favorites and
+        # warning aren't wired to the first one's modal.
+        find("[data-bs-target='##{bc_ele_id('macro_path_selector')}']").click
+        within("##{bc_ele_id('macro_path_selector')}") do
+          find('[data-favorites] a', text: favorite_dir).click
+          assert_selector('tr.clickable td span', text: 'macro.java')
+
+          find('[data-favorites] a', exact_text: '/').click
+          assert_selector('[data-forbidden-warning]', text: 'Permission denied')
+        end
+      end
+    end
   end
 
   test 'path_selector respects allowlist' do
@@ -3325,16 +3454,16 @@ class BatchConnectTest < ApplicationSystemTestCase
 
         find('.fa-arrow-up').click
         error_text = "Permission denied: #{dir} does not have an ancestor directory specified in ALLOWLIST_PATH"
-        assert_selector('#forbidden-warning', text: error_text)
+        assert_selector('[data-forbidden-warning]', text: error_text)
 
         # reset
         find('tr.clickable td span', text: 'real_directory').click
         assert_text('other_real_file')
-        assert_selector('#forbidden-warning', visible: :hidden)
+        assert_selector('[data-forbidden-warning]', visible: :hidden)
 
         find_all('a', text: '/').first.click
         error_text_root = 'Permission denied: / does not have an ancestor directory specified in ALLOWLIST_PATH'
-        assert_selector('#forbidden-warning', text: error_text_root)
+        assert_selector('[data-forbidden-warning]', text: error_text_root)
       end
     end
   end
@@ -3352,9 +3481,7 @@ class BatchConnectTest < ApplicationSystemTestCase
         fill_in('bc_vnc_resolution_y_field', with: '600')
 
         check('batch_connect_session_save_template')
-        fill_in('modal_input_template_new_name', with: 'test template')
-        sleep 5 # modal needs to sleep?
-        click_on('Save')
+        fill_in('batch_connect_session_template_name', with: 'test template')
 
         sleep 1
         find('#batch_connect_session_context_launch').click
@@ -3382,9 +3509,7 @@ class BatchConnectTest < ApplicationSystemTestCase
         fill_in('bc_vnc_resolution_y_field', with: '600')
 
         check('batch_connect_session_save_template')
-        fill_in('modal_input_template_new_name', with: 'test template')
-        sleep 2 # modal needs to sleep?
-        click_on('Save')
+        fill_in('batch_connect_session_template_name', with: 'test template')
 
         click_on('Save settings and close', wait: 30)
         sleep 2
@@ -3458,11 +3583,14 @@ class BatchConnectTest < ApplicationSystemTestCase
       value = find("##{id}").value
       assert_equal('A', value)
 
+      select('B', from: id)
       find('#batch_connect_session_context_launch').click
+      assert_current_path(batch_connect_sessions_path)
+
       visit(new_batch_connect_session_context_url('sys/app'))
+      assert_equal('B', find("##{id}").value)
       cache_data = YAML.safe_load(File.read(cache_file.to_s)).to_h
-      assert_equal('A', value)
-      assert_equal({ 'cluster' => 'owens', 'filter' => 'A' }, cache_data)
+      assert_equal({ 'cluster' => 'owens', 'filter' => 'B' }, cache_data)
     end
   end
 

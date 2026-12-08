@@ -25,7 +25,7 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
 
   test "considers all .env files before reading config" do
     Dir.mktmpdir do |dir|
-      with_modified_env(OOD_LOAD_EXTERNAL_CONFIG: 'true') do
+      with_modified_env(OOD_LOAD_EXTERNAL_CONFIG: 'true', OOD_CONFIG_D_DIRECTORY: nil) do
         dir = Pathname.new(dir)
         app_root = dir.join('app')
         config_d_dir = dir.join('ondemand.d')
@@ -218,7 +218,9 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
   end
 
   test "should have app sharing disabled by default" do
-    refute ConfigurationSingleton.new.app_sharing_enabled?
+    with_modified_env(OOD_APP_SHARING: nil) do
+      refute ConfigurationSingleton.new.app_sharing_enabled?
+    end
   end
 
   test "can configure whether app sharing is enabled or disabled" do
@@ -231,13 +233,39 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
     end
   end
 
-  test "should have default developer docs url" do
-    assert_equal "https://go.osu.edu/ood-app-dev", ConfigurationSingleton.new.developer_docs_url
+  test "should have default dashboard_dev_docs_url" do
+    with_modified_env(no_config_env.merge(OOD_DASHBOARD_DEV_DOCS_URL: nil)) do
+      assert_equal "https://go.osu.edu/ood-app-dev", ConfigurationSingleton.new.dashboard_dev_docs_url
+    end
   end
 
-  test "can configure developer docs url" do
-    with_modified_env(OOD_DASHBOARD_DEV_DOCS_URL: 'https://www.example.com') do
-      assert_equal 'https://www.example.com', ConfigurationSingleton.new.developer_docs_url
+  test "can configure dashboard_dev_docs_url through environment variable" do
+    with_modified_env(no_config_env.merge(OOD_DASHBOARD_DEV_DOCS_URL: 'https://www.example.com')) do
+      assert_equal 'https://www.example.com', ConfigurationSingleton.new.dashboard_dev_docs_url
+    end
+  end
+
+  test "can configure dashboard_dev_docs_url through ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'dashboard_dev_docs_url' => 'https://docs.from.file' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s) do
+        assert_equal 'https://docs.from.file', ConfigurationSingleton.new.dashboard_dev_docs_url
+      end
+    end
+  end
+
+  test "dashboard_dev_docs_url environment variable has precedence over ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'dashboard_dev_docs_url' => 'https://docs.from.file' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s, OOD_DASHBOARD_DEV_DOCS_URL: 'https://docs.from.env') do
+        assert_equal 'https://docs.from.env', ConfigurationSingleton.new.dashboard_dev_docs_url
+      end
     end
   end
 
@@ -482,7 +510,7 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
       end
     end
   end
-
+  
   test "portal environment variable has precedence over ondemand.d" do
     Dir.mktmpdir do |dir|
       File.open("#{dir}/config.yml", 'w+') do |file|
@@ -491,6 +519,78 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
 
       with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s, OOD_PORTAL: 'portal_from_env') do
         assert_equal 'portal_from_env', ConfigurationSingleton.new.portal
+      end
+    end
+  end
+  
+  test "should have default locale" do
+    with_modified_env(no_config_env.merge(OOD_LOCALE: nil)) do
+      assert_equal :en, ConfigurationSingleton.new.locale
+    end
+  end
+
+  test "can configure locale through environment variable" do
+    with_modified_env(no_config_env.merge(OOD_LOCALE: 'es')) do
+      assert_equal :es, ConfigurationSingleton.new.locale
+    end
+  end
+
+  test "can configure locale through ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'locale' => 'fr' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s, OOD_LOCALE: nil) do
+        assert_equal :fr, ConfigurationSingleton.new.locale
+      end
+    end
+  end
+  
+  test "locale environment variable has precedence over ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'locale' => 'fr' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s, OOD_LOCALE: 'de') do
+        assert_equal :de, ConfigurationSingleton.new.locale
+      end
+    end
+  end
+
+  test "should have default locales_root" do
+    with_modified_env(no_config_env.merge(OOD_LOCALES_ROOT: nil)) do
+      assert_equal '/etc/ood/config/locales', ConfigurationSingleton.new.locales_root
+    end
+  end
+
+  test "can configure locales_root through environment variable" do
+    with_modified_env(no_config_env.merge(OOD_LOCALES_ROOT: '/custom/locales')) do
+      assert_equal '/custom/locales', ConfigurationSingleton.new.locales_root
+    end
+  end
+
+  test "can configure locales_root through ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'locales_root' => '/locales/from/file' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s, OOD_LOCALES_ROOT: nil) do
+        assert_equal '/locales/from/file', ConfigurationSingleton.new.locales_root
+      end
+    end
+  end
+
+  test "locales_root environment variable has precedence over ondemand.d" do
+    Dir.mktmpdir do |dir|
+      File.open("#{dir}/config.yml", 'w+') do |file|
+        file.write({ 'locales_root' => '/locales/from/file' }.to_yaml)
+      end
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir.to_s, OOD_LOCALES_ROOT: '/locales/from/env') do
+        assert_equal '/locales/from/env', ConfigurationSingleton.new.locales_root
       end
     end
   end
@@ -938,18 +1038,45 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
 
   test 'boolean configs have correct default' do
     c = ConfigurationSingleton.new
+    env = c.boolean_configs.take(5).each_with_object(no_config_env.dup) do |(config, _), hsh|
+      hsh["OOD_#{config.upcase}"] = nil
+    end
 
-    with_modified_env(no_config_env) do
+    with_modified_env(env) do
       c.boolean_configs.take(5).each do |config, default|
         assert_equal default, c.send(config), "#{config} should have been #{default} through the default value."
       end
     end
   end
 
+  test 'dashboard support URL defaults to nil' do
+    with_modified_env(no_config_env.merge(OOD_DASHBOARD_SUPPORT_URL: nil)) do
+      assert_nil ConfigurationSingleton.new.dashboard_support_url
+    end
+  end
+
+  test 'dashboard support URL reads ondemand.d configuration and honors environment override' do
+    Dir.mktmpdir do |dir|
+      File.write("#{dir}/support.yml", { 'dashboard_support_url' => '/configured-support' }.to_yaml)
+
+      with_modified_env(OOD_CONFIG_D_DIRECTORY: dir, OOD_DASHBOARD_SUPPORT_URL: nil) do
+        config = ConfigurationSingleton.new
+        assert_equal '/configured-support', config.dashboard_support_url
+
+        with_modified_env(OOD_DASHBOARD_SUPPORT_URL: '/environment-support') do
+          assert_equal '/environment-support', config.dashboard_support_url
+        end
+      end
+    end
+  end
+
   test 'string configs have correct default' do
     c = ConfigurationSingleton.new
+    env = c.string_configs.take(5).each_with_object(no_config_env.dup) do |(config, _), hsh|
+      hsh["OOD_#{config.upcase}"] = nil
+    end
 
-    with_modified_env(no_config_env) do
+    with_modified_env(env) do
       c.string_configs.take(5).each do |config, default|
         if default.nil?
           # assert_equal on nil is deprecated
@@ -1469,6 +1596,21 @@ class ConfigurationSingletonTest < ActiveSupport::TestCase
         assert(cfg.csp_enabled)
         assert(cfg.csp_enabled?)
       end
+    end
+  end
+
+  test "boolean_configs, string_configs, and int_configs keys are alphabetically ordered" do
+    c = ConfigurationSingleton.new
+    [
+      [:boolean_configs, c.boolean_configs],
+      [:string_configs, c.string_configs],
+      [:int_configs, c.int_configs]
+    ].each do |name, configs|
+      keys = configs.keys
+      assert_equal keys.sort, keys,
+                   "#{name} keys must be alphabetically ordered.\n" \
+                   "Expected: #{keys.sort.inspect}\n" \
+                   "Actual:   #{keys.inspect}"
     end
   end
 end
