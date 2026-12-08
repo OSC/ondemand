@@ -4,6 +4,10 @@ KillMode=process
 PrivateTmp=false
 ProtectHome=false
 ProtectSystem=false
+# PUNs are started by Apache and inherit its seccomp filter. Ubuntu 26.04 and
+# EL10 set MemoryDenyWriteExecute=yes for Apache, and Node.js apps such as the
+# shell app need a JIT compiler.
+MemoryDenyWriteExecute=no
 <% if apache_inaccessible_paths? -%>
 # Same as what ships with Ubuntu 26.04 but allows access to sudo files and
 # /etc/ssh. PUNs are started by Apache and inherit its sandbox, and ssh in
@@ -14,7 +18,4 @@ InaccessiblePaths=/root
 InaccessiblePaths=-/etc/apt
 InaccessiblePaths=-/etc/.git
 InaccessiblePaths=-/etc/.svn
-# PUNs inherit this seccomp filter too, and Node.js apps such as the shell
-# app need a JIT compiler.
-MemoryDenyWriteExecute=no
 <% end -%>
