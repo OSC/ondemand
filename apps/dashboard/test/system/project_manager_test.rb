@@ -1366,7 +1366,7 @@ class ProjectManagerTest < ApplicationSystemTestCase
       # Bootstrap adds .show only once the collapse transition has finished.
       within('#load-import-pane.show') do
         fill_in('project_directory', with: "#{Rails.root}/test/fixtures/projects/chemistry-5533")
-        find('#import_project').click
+        click_on(I18n.t('dashboard.import'))
       end
 
       # The flash exists only on the page rendered after the import's redirect.
