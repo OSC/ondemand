@@ -1,5 +1,7 @@
+# frozen_string_literal: true
+
 require 'spec_helper'
-require File.expand_path '../../lib/ood_portal_generator', __FILE__
+require File.expand_path '../lib/ood_portal_generator', __dir__
 require 'tempfile'
 
 describe OodPortalGenerator do
@@ -7,7 +9,7 @@ describe OodPortalGenerator do
     Tempfile.new('os-release')
   end
 
-  after(:each) do
+  after do
     os_release_file.unlink
   end
 
@@ -32,7 +34,7 @@ describe OodPortalGenerator do
       EOS
       File.write(os_release_file.path, os_release)
       allow(described_class).to receive(:os_release_file).and_return(os_release_file.path)
-      expect(described_class.debian?).to eq(false)
+      expect(described_class.debian?).to be(false)
     end
 
     it 'returns true for Ubuntu 24.04' do
@@ -43,17 +45,19 @@ describe OodPortalGenerator do
       EOS
       File.write(os_release_file.path, os_release)
       allow(described_class).to receive(:os_release_file).and_return(os_release_file.path)
-      expect(described_class.debian?).to eq(true)
+      expect(described_class.debian?).to be(true)
     end
   end
 
   describe 'apache_group' do
     let(:getgrnam) { Struct.new(:name, keyword_init: true) }
+
     it 'returns apache' do
       group = getgrnam.new(name: 'apache')
       allow(Etc).to receive(:getgrnam).with('apache').and_return(group)
       expect(described_class.apache_group).to eq('apache')
     end
+
     it 'returns www-data' do
       group = getgrnam.new(name: 'www-data')
       allow(Etc).to receive(:getgrnam).with('apache').and_raise(ArgumentError)

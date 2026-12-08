@@ -3364,9 +3364,55 @@ class BatchConnectTest < ApplicationSystemTestCase
 
   def get_favorites
     # For debugging flaky tests
-    all('#favorites a', wait: 30)
+    all('[data-favorites] a', wait: 30)
     # puts "FAVORITES: "
     # puts favorites.map{|i| i['innerHTML']}.join('')
+  end
+
+  test 'path selector favorites and errors work in every path selector on the form' do
+    Dir.mktmpdir do |dir|
+      favorite_dir = "#{dir}/favorite"
+      FileUtils.mkdir_p(favorite_dir)
+      FileUtils.touch("#{favorite_dir}/macro.java")
+
+      with_modified_env({ OOD_ALLOWLIST_PATH: dir }) do
+        form = <<~HEREDOC
+          ---
+          cluster:
+            - owens
+          form:
+            - sim
+            - macro
+          attributes:
+            sim:
+              widget: 'path_selector'
+              directory: '#{dir}'
+              favorites:
+                - '#{favorite_dir}'
+                - '/'
+            macro:
+              widget: 'path_selector'
+              directory: '#{dir}'
+              favorites:
+                - '#{favorite_dir}'
+                - '/'
+        HEREDOC
+
+        make_bc_app(dir, form)
+        visit new_batch_connect_session_context_url('sys/app')
+
+        # Use the second path selector on the form to make sure its favorites and
+        # warning aren't wired to the first one's modal.
+        find("[data-bs-target='##{bc_ele_id('macro_path_selector')}']").click
+        within("##{bc_ele_id('macro_path_selector')}") do
+          find('[data-favorites] a', text: favorite_dir).click
+          assert_selector('tr.clickable td span', text: 'macro.java')
+
+          find('[data-favorites] a', exact_text: '/').click
+          assert_selector('[data-forbidden-warning]', text: 'Permission denied')
+        end
+      end
+    end
   end
 
   test 'path_selector respects allowlist' do
@@ -3408,16 +3454,16 @@ class BatchConnectTest < ApplicationSystemTestCase
 
         find('.fa-arrow-up').click
         error_text = "Permission denied: #{dir} does not have an ancestor directory specified in ALLOWLIST_PATH"
-        assert_selector('#forbidden-warning', text: error_text)
+        assert_selector('[data-forbidden-warning]', text: error_text)
 
         # reset
         find('tr.clickable td span', text: 'real_directory').click
         assert_text('other_real_file')
-        assert_selector('#forbidden-warning', visible: :hidden)
+        assert_selector('[data-forbidden-warning]', visible: :hidden)
 
         find_all('a', text: '/').first.click
         error_text_root = 'Permission denied: / does not have an ancestor directory specified in ALLOWLIST_PATH'
-        assert_selector('#forbidden-warning', text: error_text_root)
+        assert_selector('[data-forbidden-warning]', text: error_text_root)
       end
     end
   end

@@ -106,6 +106,7 @@ class ConfigurationSingleton
       :dashboard_docs_url             => nil,
       :dashboard_help_custom_url      => nil,
       :dashboard_passwd_url           => nil,
+      :dashboard_support_url          => nil,
       :default_profile                => nil,
       :facl_domain                    => nil,
       :google_analytics_tag_id        => nil,

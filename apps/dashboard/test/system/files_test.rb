@@ -57,6 +57,35 @@ class FilesTest < ApplicationSystemTestCase
       assert_selector '.selected', count: 0
     end
   end
+
+  test 'type header hides at narrow widths based on owner and mode visibility' do
+    original_size = page.current_window.size
+
+    Dir.mktmpdir do |dir|
+      FileUtils.touch(File.join(dir, 'foo.txt'))
+      visit files_url(dir)
+      assert_selector '#directory-contents tbody .fa-file', count: 1
+      assert_type_header_visibility({ 500 => false, 700 => true, 800 => false, 1100 => true })
+
+      find('#show-owner-mode').click
+      assert_selector '#directory-contents th', text: 'Owner'
+      assert_type_header_visibility({ 500 => false, 800 => false, 1100 => true, 700 => false })
+
+      # the saved owner/mode choice is applied on page load
+      visit files_url(dir)
+      assert_selector '#directory-contents tbody .fa-file', count: 1
+      assert_type_header_visibility({ 700 => false })
+    end
+  ensure
+    page.current_window.resize_to(*original_size)
+  end
+
+  def assert_type_header_visibility(visibility_by_width)
+    visibility_by_width.each do |width, visible|
+      page.current_window.resize_to(width, 1400)
+      assert_selector '#directory-contents .type-header', visible: visible ? :visible : :hidden
+    end
+  end
   
   test 'visiting files app with bad directory does not duplicate errors' do
     bad_path = Rails.root / "nonexistent"
@@ -163,6 +192,52 @@ class FilesTest < ApplicationSystemTestCase
              "favorite anchor (#{anchor_width}px) exceeds sidebar container (#{container_width}px)"
     end
   end
+  
+  # Regression test for #6228: a single long directory name used to overflow
+  # the files breadcrumbs even though path segments wrap between directories.
+  test 'long directory name in breadcrumbs stays within the container (regression #6228)' do
+    Dir.mktmpdir do |dir|
+      long_subdir = 'a' * 150
+      long_path = "#{dir}/#{long_subdir}"
+      `mkdir -p #{long_path}`
+
+      visit files_url(long_path)
+
+      container_width = find('#path-breadcrumbs').rect.width
+      segment_width = find('#path-breadcrumbs .breadcrumb-item', text: long_subdir).rect.width
+      assert segment_width <= container_width,
+             "breadcrumb segment (#{segment_width}px) exceeds breadcrumbs container (#{container_width}px)"
+    end
+  end
+
+  test 'long error path in delete-failure collapsible detail stays within its container (regression #6097)' do
+    Dir.mktmpdir do |dir|
+      dir = Pathname.new(dir)
+      unwritable_dir = dir.join('a' * 150, 'unwritable')
+      unwritable_dir.mkpath
+      FileUtils.touch(unwritable_dir.join('victim.txt'))
+      `chmod -w #{unwritable_dir}`
+
+      visit files_url(unwritable_dir)
+      find('tbody a', exact_text: 'victim.txt').ancestor('tr').check
+      accept_alert do
+        find('#delete-btn').click
+      end
+
+      alert = find('.transfers-status .alert-danger', wait: MAX_WAIT)
+      alert.find('button', text: 'See details').click
+      find('.transfers-status .alert-danger .collapse.show pre.card-body', wait: MAX_WAIT)
+
+      pre_width = page.evaluate_script(<<~JS)
+        document.querySelector('.transfers-status .alert-danger .collapse.show pre.card-body')
+          .getBoundingClientRect().width
+      JS
+      assert pre_width <= page.evaluate_script('window.innerWidth'),
+             "error detail pre (#{pre_width}px) is wider than viewport (#{page.evaluate_script('window.innerWidth')}px); long path did not wrap"
+    ensure
+      `chmod +w #{unwritable_dir}` if unwritable_dir&.exist?
+    end
+  end
 
   test 'copying files' do
     visit files_url(Rails.root.to_s)
@@ -198,6 +273,26 @@ class FilesTest < ApplicationSystemTestCase
 
       sleep 6 # need to guarantee that this disappears after 5 seconds.
       assert_selector 'span', text: '100% copy files', count: 0
+    end
+  end
+
+  test 'clipboard stays on screen above the favorites when copying many files' do
+    Dir.mktmpdir do |dir|
+      100.times { |i| FileUtils.touch("#{dir}/file_#{i}.txt") }
+
+      visit files_url(dir)
+      find('#select_all').click
+      find('#copy-move-btn').click
+      assert_selector '#clipboard li', count: 100
+
+      # only one clipboard, spanning the page above the favorites and table
+      assert_selector '#clipboard', count: 1
+      assert find('#clipboard').rect.y < find('#favorites').rect.y
+
+      # the file list scrolls so the copy and move buttons stay on screen
+      buttons_bottom = evaluate_script("document.getElementById('clipboard-move-to-dir').getBoundingClientRect().bottom")
+      window_height = evaluate_script('window.innerHeight')
+      assert buttons_bottom < window_height, "clipboard buttons (#{buttons_bottom}px) are below the window"
     end
   end
 
@@ -1340,8 +1435,8 @@ class FilesTest < ApplicationSystemTestCase
       find('tbody a', exact_text: 'test_dir').ancestor('tr').click
       click_on('Download')
 
-      Selenium::WebDriver::Wait.new(timeout: MAX_WAIT, message: "#{zip_file} was never downloaded!").until do
-        File.exist?(zip_file)
+      Selenium::WebDriver::Wait.new(timeout: MAX_WAIT, message: "Timed out waiting for a valid ZIP at #{zip_file}").until do
+        File.exist?(zip_file) && system('unzip', '-t', zip_file.to_s, out: File::NULL, err: File::NULL)
       end
 
       # unzip all the files you downloaded into a new tmp directory and iterate
@@ -1436,20 +1531,25 @@ class FilesTest < ApplicationSystemTestCase
     File.delete(zip_file) if File.exist?(zip_file)
 
     Dir.mktmpdir do |dir|
-      allowed_dir = "#{dir}/allowed"
-      with_modified_env({ OOD_ALLOWLIST_PATH: dir }) do
-        `mkdir -p #{allowed_dir}/real_directory`
-        `touch #{allowed_dir}/real_file`
-        `touch #{allowed_dir}/real_directory/other_real_file`
-        `ln -s #{Rails.root.join('README.md')} #{allowed_dir}/sym_linked_file`
-        `ln -s #{Rails.root} #{allowed_dir}/sym_linked_directory`
+      browse_dir = File.join(dir, 'browse')
+      allowed_dir = File.join(browse_dir, 'allowed')
+      outside_dir = File.join(dir, 'outside')
+      with_modified_env({ OOD_ALLOWLIST_PATH: browse_dir }) do
+        FileUtils.mkdir_p([File.join(allowed_dir, 'real_directory'), outside_dir])
+        FileUtils.touch(File.join(allowed_dir, 'real_file'))
+        FileUtils.touch(File.join(allowed_dir, 'real_directory', 'other_real_file'))
+        outside_file = File.join(outside_dir, 'outside.txt')
+        FileUtils.touch(outside_file)
+        File.symlink(outside_file, File.join(allowed_dir, 'sym_linked_file'))
+        File.symlink(outside_dir, File.join(allowed_dir, 'sym_linked_directory'))
 
-        visit files_url(dir)
+        visit files_url(browse_dir)
         find('tbody a', exact_text: 'allowed').ancestor('tr').click
         click_on('Download')
 
-        sleep 5 # give it enough time to download
-        assert(File.exist?(zip_file), "#{zip_file} was never downloaded!")
+        Selenium::WebDriver::Wait.new(timeout: MAX_WAIT, message: "Timed out waiting for a valid ZIP at #{zip_file}").until do
+          File.file?(zip_file) && system('unzip', '-t', zip_file.to_s, out: File::NULL, err: File::NULL)
+        end
 
         Dir.mktmpdir do |unzip_tmp_dir|
           `cd #{unzip_tmp_dir}; unzip #{zip_file}`
