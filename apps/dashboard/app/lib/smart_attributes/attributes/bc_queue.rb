@@ -12,6 +12,8 @@ module SmartAttributes
 
   module Attributes
     class BcQueue < Attribute
+      include SchedulerHelper
+
       # Type of form widget used for this attribute
       # @return [String] widget type
       def widget
@@ -22,13 +24,7 @@ module SmartAttributes
       # @param fmt [String, nil] formatting of form label
       # @return [String] form label
       def label(fmt: nil)
-        str = opts[:label] || case fmt
-                              when 'slurm'
-                                'Partition'
-                              else
-                                'Queue'
-                              end
-        str.to_s
+        (opts[:label] || queue_label(fmt)).to_s
       end
 
       # Submission hash describing how to submit this attribute
