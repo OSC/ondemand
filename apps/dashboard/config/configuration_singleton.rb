@@ -117,9 +117,10 @@ class ConfigurationSingleton
       :nsf_access_events_url          => 'https://support.access-ci.org/api/2.1/events',
       :nsf_access_future_outages_url  => 'https://operations-api.access-ci.org/wh2/news/v1/affiliation/access-ci.org/future_outages/',
       :plugins_directory              => '/etc/ood/config/plugins',
+      :portal                         => 'ondemand',
       :project_template_dir           => "#{config_root}/projects",
       :rclone_extra_config            => nil,
-      :user_settings_file             => Pathname.new("~/.config/#{ood_portal}/settings.yml").expand_path.to_s,
+      :user_settings_file             => Pathname.new("~/.config/#{ENV['OOD_PORTAL'] || 'ondemand'}/settings.yml").expand_path.to_s,
       :xdmod_host                     => nil,
     }.freeze
   end
@@ -335,16 +336,12 @@ class ConfigurationSingleton
     #
     root = ENV['OOD_DATAROOT'] || ENV['RAILS_DATAROOT']
     if rails_env == "production"
-      root ||= "~/#{ood_portal}/data/#{ENV['APP_TOKEN'] || 'sys/dashboard'}"
+      root ||= "~/#{portal}/data/#{ENV['APP_TOKEN'] || 'sys/dashboard'}"
     else
       root ||= app_root.join("data")
     end
 
     Pathname.new(root).expand_path
-  end
-
-  def ood_portal
-    ENV['OOD_PORTAL'] || 'ondemand'
   end
 
   def locale
