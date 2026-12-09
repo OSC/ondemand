@@ -21,19 +21,14 @@ module SmartAttributes
 
   module Attributes
     class AutoQueues < Attribute
+      include SchedulerHelper
+
       def widget
         'select'
       end
 
       def label(fmt: nil)
-        str = opts[:label] || case fmt
-                              when 'slurm'
-                                'Partition'
-                              else
-                                'Queue'
-                              end
-
-        str.to_s
+        (opts[:label] || queue_label(fmt)).to_s
       end
 
       # Submission hash describing how to submit this attribute
