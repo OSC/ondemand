@@ -364,6 +364,7 @@ en:
     select_path_for: "%{element} select path\n"
     settings_invalid_request: Invalid settings submitted
     settings_updated: Settings updated
+    settings_not_updated: "%{error}. Settings have not been updated."
     shared_apps_caption: Shared by %{owner_title} (%{owner})
     shared_apps_caption_short: Shared by %{owner}
     shared_apps_title: Shared Apps

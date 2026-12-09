@@ -9,7 +9,16 @@ class UserCustomization
   class << self
     # supported actions modify customization in a clear way, and raise if they fail
     def supported_actions
-      [:add_files_favorite, :delete_files_favorite, :rename_files_favorite].freeze
+      [:set_safe_viewing, :add_files_favorite, :delete_files_favorite, :rename_files_favorite].freeze
+    end
+
+    def safe_viewing_enabled?
+      settings = instance.user_settings
+      if settings.key?(:safe_viewing)
+        ActiveModel::Type::Boolean.new.cast(settings[:safe_viewing])
+      else
+        Configuration.default_to_dark_mode?
+      end
     end
     
     def favorite_paths
@@ -34,6 +43,12 @@ class UserCustomization
 
   def initialize
     @custom_files_favorites ||= user_settings[:files_favorites].to_a
+  end
+
+  def set_safe_viewing(setting)
+    raise "Invalid safe viewing value: #{setting.inspect}" unless ['true', 'false'].include?(setting)
+
+    update_user_settings({ safe_viewing: ActiveModel::Type::Boolean.new.cast(setting) })
   end
 
   def add_files_favorite(favorite_path)

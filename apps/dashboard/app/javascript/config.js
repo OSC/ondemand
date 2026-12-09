@@ -135,9 +135,9 @@ export function userHome() {
   return cfgData['userHome'];
 }
 
-export function settingsPath() {
+export function customizationsPath() {
   const cfgData = configData();
-  return cfgData['settingsPath'];
+  return cfgData['customizationsPath'];
 }
 
 export function safeViewingEnabled() {

@@ -114,17 +114,6 @@ module ApplicationHelper
     end
   end
 
-  # Whether Safe Viewing is active for this request.
-  # Explicit user setting in settings.yml wins; otherwise use default_to_dark_mode.
-  def safe_viewing_enabled?
-    settings = @user_configuration&.user_settings || {}
-    if settings.key?(:safe_viewing)
-      ActiveModel::Type::Boolean.new.cast(settings[:safe_viewing])
-    else
-      Configuration.default_to_dark_mode?
-    end
-  end
-  
   # Renders default OOD logos for light and safe-viewing themes
   def safe_viewing_logo_tags(light:, dark:, alt:, height:, classes: '')
     logo_class = ['ood-logo', classes].compact.join(' ').strip

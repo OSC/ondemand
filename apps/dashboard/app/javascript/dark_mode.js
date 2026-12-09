@@ -1,7 +1,6 @@
-import { storeBoolean } from './utils';
-import { csrfToken, settingsPath, safeViewingEnabled as serverSafeViewingEnabled } from './config';
+import { csrfToken, customizationsPath, safeViewingEnabled as serverSafeViewingEnabled } from './config';
+import { OODAlertError } from './alert.js';
 
-export const STORAGE_KEY = 'ood_safe_viewing';
 export const SAFE_VIEWING_CHANGE_EVENT = 'ood-safe-viewing-change';
 
 export function isSafeViewingEnabled() {
@@ -9,7 +8,23 @@ export function isSafeViewingEnabled() {
     || document.documentElement.classList.contains('ood-safe-viewing');
 }
 
-export function applySafeViewing(enabled) {
+export function initDarkMode() {
+  const button = document.getElementById('ood_dark_mode_toggle');
+  if (!button) {
+    return;
+  }
+
+  // Trust server-rendered UserSettingStore (and default_to_dark_mode).
+  applySafeViewing(serverSafeViewingEnabled());
+
+  button.addEventListener('click', () => {
+    const next = !isSafeViewingEnabled();
+    applySafeViewing(next);
+    persistSafeViewing(next);
+  });
+}
+
+function applySafeViewing(enabled) {
   const html = document.documentElement;
 
   if (enabled) {
@@ -37,19 +52,11 @@ function updateToggleButton(enabled) {
   button.title = enabled ? button.dataset.disableLabel : button.dataset.enableLabel;
 }
 
-function clearLocalFallback() {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch (_e) {
-    // localStorage may be unavailable in private browsing
-  }
-}
-
 function persistSafeViewing(enabled) {
   const body = new URLSearchParams();
-  body.append('settings[safe_viewing]', enabled ? 'true' : 'false');
+  body.append('user_customization[set_safe_viewing]', enabled ? 'true' : 'false');
 
-  return fetch(settingsPath(), {
+  return fetch(customizationsPath(), {
     method: 'POST',
     headers: {
       'X-CSRF-Token': csrfToken(),
@@ -57,30 +64,19 @@ function persistSafeViewing(enabled) {
     },
     body,
   }).then((response) => {
-    if (!response.ok) {
-      throw new Error(`Failed to persist safe viewing (${response.status})`);
+    if (!response.headers.get('content-type')?.includes('application/json')) {
+      throw new Error(`Failed to persist safe viewing (${response.statusText})`);
     }
-    // UserSettingStore is source of truth — drop any device-local fallback.
-    clearLocalFallback();
-  }).catch(() => {
-    // Remember on this device only when the server write fails.
-    storeBoolean(STORAGE_KEY, enabled);
-  });
-}
 
-export function initDarkMode() {
-  const button = document.getElementById('ood_dark_mode_toggle');
-  if (!button) {
-    return;
-  }
-
-  // Trust server-rendered UserSettingStore (and default_to_dark_mode).
-  // localStorage is only a write-failure fallback, never an override.
-  applySafeViewing(serverSafeViewingEnabled());
-
-  button.addEventListener('click', () => {
-    const next = !isSafeViewingEnabled();
-    applySafeViewing(next);
-    persistSafeViewing(next);
+    return response.json();
+  }).then((data) => {
+    if (data.error_message) {
+      throw new Error(`Failed to persist safe viewing (${data.error_message})`);
+    }
+  }).catch((e) => {
+    // Since the server update failed, restore the previous setting
+    applySafeViewing(!enabled);
+    OODAlertError(e.message);
+    console.error(e);
   });
 }

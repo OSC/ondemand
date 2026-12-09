@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 # The Controller for user level settings /dashboard/settings.
-# Current supported settings: profile, announcement, safe_viewing
+# Current supported settings: profile, announcement
 class SettingsController < ApplicationController
   include UserSettingStore
-  ALLOWED_SETTINGS = [:profile, :safe_viewing, { announcements: {} }].freeze
+  ALLOWED_SETTINGS = [:profile, { announcements: {} }].freeze
 
   def update
-    new_settings = read_settings(settings_param)
+    new_settings = settings_param.to_h
     update_user_settings(new_settings) unless new_settings.empty?
 
     logger.info "settings: updated user settings to: #{new_settings}"
@@ -32,7 +32,9 @@ class SettingsController < ApplicationController
         UserCustomization.instance.public_send(action, args)
         updated = true
       rescue StandardError => e
-        alert = I18n.t('dashboard.favorites_not_updated', error: e)
+        msg_key = action.to_s.include?('favorite') ? 'favorites_not_updated' : 'settings_not_updated'
+        alert = I18n.t("dashboard.#{msg_key}", error: e)
+        break
       end
     end
 
@@ -66,15 +68,5 @@ class SettingsController < ApplicationController
 
   def back_param
     params.permit(:back)[:back]
-  end
-
-  def read_settings(params)
-    return {} if params.nil?
-
-    settings = params.to_h.deep_symbolize_keys
-    if settings.key?(:safe_viewing)
-      settings[:safe_viewing] = ActiveModel::Type::Boolean.new.cast(settings[:safe_viewing])
-    end
-    settings
   end
 end

@@ -13,6 +13,10 @@ class SettingsControllerTest < ActionDispatch::IntegrationTest
     @headers = { 'X-CSRF-Token' => @token }
   end
 
+  def teardown
+    Singleton.__init__(UserCustomization)
+  end
+
   test 'should save and override profile settings when posting profile' do
     Dir.mktmpdir do |temp_data_dir|
       Configuration.stubs(:user_settings_file).returns("#{temp_data_dir}/settings.yml")
@@ -111,15 +115,15 @@ class SettingsControllerTest < ActionDispatch::IntegrationTest
   test 'should save safe_viewing setting when posting safe_viewing' do
     Dir.mktmpdir do |temp_data_dir|
       Configuration.stubs(:user_settings_file).returns("#{temp_data_dir}/settings.yml")
-      data = { settings: { safe_viewing: 'true' } }
+      data = { user_customization: { set_safe_viewing: 'true' } }
 
-      post settings_path, params: data, headers: @headers
+      post update_customization_path, params: data, headers: @headers
       assert_response :redirect
       assert_equal I18n.t('dashboard.settings_updated'), flash[:notice]
       assert_equal true, TestUserSettings.new.user_settings[:safe_viewing]
 
-      data[:settings][:safe_viewing] = 'false'
-      post settings_path, params: data, headers: @headers
+      data[:user_customization][:set_safe_viewing] = 'false'
+      post update_customization_path, params: data, headers: @headers
       assert_response :redirect
       assert_equal false, TestUserSettings.new.user_settings[:safe_viewing]
     end
@@ -128,10 +132,10 @@ class SettingsControllerTest < ActionDispatch::IntegrationTest
   test 'should save safe_viewing as json' do
     Dir.mktmpdir do |temp_data_dir|
       Configuration.stubs(:user_settings_file).returns("#{temp_data_dir}/settings.yml")
-      data = { settings: { safe_viewing: true } }
+      data = { user_customization: { set_safe_viewing: 'true' } }
 
-      post settings_path, params: data, headers: @headers.merge('Accept' => 'application/json')
-      assert_response :no_content
+      post update_customization_path, params: data, headers: @headers.merge('Accept' => 'application/json')
+      assert_response :success
       assert_equal true, TestUserSettings.new.user_settings[:safe_viewing]
     end
   end
