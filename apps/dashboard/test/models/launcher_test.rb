@@ -193,4 +193,57 @@ class LauncherTest < ActiveSupport::TestCase
       assert_empty launcher.errors[:submit]
     end
   end
+
+  test 'migrate_bc_num_nodes_to_auto_num_nodes! renames form field and cache' do
+    Dir.mktmpdir do |dir|
+      launcher_dir = File.join(dir, '.ondemand', 'launchers', 'abcd1234')
+      FileUtils.mkdir_p(launcher_dir)
+      File.write(File.join(dir, 'script.sh'), "#!/bin/bash\necho hi\n")
+
+      File.write(File.join(launcher_dir, 'form.yml'), <<~YAML)
+        ---
+        title: Nodes Launcher
+        created_at: 1
+        form:
+        - auto_scripts
+        - auto_batch_clusters
+        - bc_num_nodes
+        attributes:
+          auto_scripts:
+            directory: "#{dir}"
+          auto_batch_clusters: {}
+          bc_num_nodes:
+            value: '4'
+            min: 2
+            max: 8
+            fixed: true
+      YAML
+
+      CurrentUser.stubs(:name).returns('me')
+      File.write(File.join(launcher_dir, 'me-cache.json'), { 'bc_num_nodes' => '4' }.to_json)
+
+      launcher = Launcher.find('abcd1234', dir)
+      assert launcher['bc_num_nodes']
+      assert launcher.migrate_bc_num_nodes_to_auto_num_nodes!
+
+      migrated = Launcher.find('abcd1234', dir)
+      assert_nil migrated['bc_num_nodes']
+      assert_equal '4', migrated['auto_num_nodes'].value
+      assert_equal 2, migrated['auto_num_nodes'].opts[:min]
+      assert_equal 8, migrated['auto_num_nodes'].opts[:max]
+      assert migrated['auto_num_nodes'].fixed?
+
+      cache = JSON.parse(File.read(File.join(launcher_dir, 'me-cache.json')))
+      assert_equal '4', cache['auto_num_nodes']
+      assert_nil cache['bc_num_nodes']
+    end
+  end
+
+  test 'migrate_bc_num_nodes_to_auto_num_nodes! is a no-op without bc_num_nodes' do
+    Dir.mktmpdir do |dir|
+      launcher = Launcher.new({ project_dir: dir, id: 'abcd1234', title: 'No Nodes' })
+      assert launcher.save
+      refute launcher.migrate_bc_num_nodes_to_auto_num_nodes!
+    end
+  end
 end
