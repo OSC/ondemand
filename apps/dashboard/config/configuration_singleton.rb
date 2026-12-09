@@ -120,7 +120,7 @@ class ConfigurationSingleton
       :portal                         => 'ondemand',
       :project_template_dir           => "#{config_root}/projects",
       :rclone_extra_config            => nil,
-      :user_settings_file             => Pathname.new("~/.config/#{ood_portal}/settings.yml").expand_path.to_s,
+      :user_settings_file             => Pathname.new("~/.config/#{ENV['OOD_PORTAL'] || 'ondemand'}/settings.yml").expand_path.to_s,
       :xdmod_host                     => nil,
     }.freeze
   end
