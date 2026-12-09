@@ -241,8 +241,8 @@ class UserCustomizationTest < ApplicationSystemTestCase
         init_locales
 
         visit('/')
-        find('a.dropdown-toggle', text: 'Aide').click #I18n.t('dashboard.nav_help_title')
-        assert_selector('a.dropdown-toggle.show', text: 'Aide') #I18n.t('dashboard.nav_help_title')
+        find('#locale_switcher', text: 'FR-CA').click
+        assert_selector('a.dropdown-toggle.show', text: 'FR-CA') #I18n.t('dashboard.nav_help_title')
         # check that all available locales show and configured locale is the selected default
         assert_selector('button.dropdown-item', count: 3)
         assert_selector('button.dropdown-item[title="Français canadien"] i.fa-check')
@@ -251,7 +251,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
 
         refute_selector('a.dropdown-toggle show')
         assert_selector('.alert-success', text: 'Settings updated')
-
+        assert_selector('#locale_switcher', text: 'EN')
         assert_equal({'locale' => 'en'}.to_yaml, File.read(settings_file))
       end
     end
@@ -265,8 +265,8 @@ class UserCustomizationTest < ApplicationSystemTestCase
         init_locales
         reset_customization
         visit('/')
-        find('a.dropdown-toggle', text: 'Help').click #I18n.t('dashboard.nav_help_title')
-        assert_selector('a.dropdown-toggle.show', text: 'Help') #I18n.t('dashboard.nav_help_title')
+        find('#locale_switcher', text: 'EN').click
+        assert_selector('a.dropdown-toggle.show', text: 'EN') #I18n.t('dashboard.nav_help_title')
         # check that all available locales show and configured locale is the selected default
         assert_selector('button.dropdown-item', count: 3)
         assert_selector('button.dropdown-item[title="English"] i.fa-check')
@@ -277,7 +277,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
         assert_selector('.alert-success', text: '设置已更新') #I18n.t('dashboard.settings_updated')
         assert_equal({'locale' => 'zh-CN'}.to_yaml, File.read(settings_file))
         
-        find('a.dropdown-toggle', text: '帮助').click
+        find('#locale_switcher', text: 'ZH-CN').click
         find('button.dropdown-item[title="English"]').click
         refute_selector('a.dropdown-toggle show')
         assert_selector('.alert-success', text: 'Settings updated') #I18n.t('dashboard.settings_updated')
@@ -293,8 +293,8 @@ class UserCustomizationTest < ApplicationSystemTestCase
         init_locales
         reset_customization
         visit('/')
-        find('a.dropdown-toggle', text: 'Help').click #I18n.t('dashboard.nav_help_title')
-        assert_selector('a.dropdown-toggle.show', text: 'Help') #I18n.t('dashboard.nav_help_title')
+        find('#locale_switcher', text: 'EN').click
+        assert_selector('a.dropdown-toggle.show', text: 'EN') #I18n.t('dashboard.nav_help_title')
         # check that all available locales show and configured locale is the selected default
         assert_selector('button.dropdown-item', count: 3)
         assert_selector('button.dropdown-item[title="English"] i.fa-check')
@@ -317,10 +317,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
         reset_customization
 
         visit('/')
-        find('a.dropdown-toggle', text: 'Help').click #I18n.t('dashboard.nav_help_title')
-        assert_selector('.dropdown-item', count: 1)
-        refute_selector('.dropdown-header', text: 'Language')
-        refute_selector('.dropdown-item', text: 'English')
+        refute_selector('#locale_switcher')
       end
     end
   end
