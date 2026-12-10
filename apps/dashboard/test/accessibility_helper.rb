@@ -167,9 +167,12 @@ class ActiveSupport::TestCase
     // shapes in these are not drawn directly
     const SVG_NON_RENDERED = 'defs, clipPath, mask, marker, pattern, symbol';
 
+    // uppy draws its file preview icons over a separate svg, so we can't find their real background
+    const SVG_UNMEASURABLE = '.uppy-Dashboard-Item-preview';
+
     function checkSvgShape(el) {
       const svg = el.ownerSVGElement;
-      if (!svg || el.closest(SVG_NON_RENDERED)) return;
+      if (!svg || el.closest(SVG_NON_RENDERED) || el.closest(SVG_UNMEASURABLE)) return;
       if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
 
       const rect = el.getBoundingClientRect();
