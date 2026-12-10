@@ -134,6 +134,16 @@ class AccessibilityTest < ApplicationSystemTestCase
     assert_selector('#main_container')
   end
 
+  test 'contrast watcher measures svg shapes against the shapes behind them' do
+    visit('/')
+    # white x on a dark circle, like the uppy remove file button
+    page.execute_script(<<~JS)
+      document.getElementById('main_container').insertAdjacentHTML('beforeend',
+        '<svg width="18" height="18"><circle cx="9" cy="9" r="9" fill="#1f1f1f"/><path d="M6 6 L12 12 M12 6 L6 12" stroke="#fff" stroke-width="2" fill="none"/></svg>');
+    JS
+    assert_selector('#main_container')
+  end
+
   test 'contrast watcher detects component boundary violations' do
     visit('/')
     page.execute_script(<<~JS)

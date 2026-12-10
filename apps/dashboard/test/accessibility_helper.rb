@@ -170,6 +170,25 @@ class ActiveSupport::TestCase
     // uppy draws its file preview icons over a separate svg, so we can't find their real background
     const SVG_UNMEASURABLE = '.uppy-Dashboard-Item-preview';
 
+    // a shape drawn inside an earlier filled shape of the same svg (like a white x on
+    // a dark circle) is seen against that shape, not the page
+    function svgBackdrop(el, svg, bg, rect) {
+      var backdrop = bg;
+      for (const other of svg.querySelectorAll('*')) {
+        if (other === el) break;
+        if (!(other instanceof SVGGeometryElement) || other.closest(SVG_NON_RENDERED)) continue;
+
+        const r = other.getBoundingClientRect();
+        const covers = r.left <= rect.left + 0.5 && r.top <= rect.top + 0.5
+          && r.right >= rect.right - 0.5 && r.bottom >= rect.bottom - 0.5;
+        const style = window.getComputedStyle(other);
+        if (!covers || style.fill === 'none' || isTransparent(style.fill)) continue;
+
+        backdrop = blend(style.fill, backdrop, parseFloat(style.fillOpacity)) || backdrop;
+      }
+      return backdrop;
+    }
+
     function checkSvgShape(el) {
       const svg = el.ownerSVGElement;
       if (!svg || el.closest(SVG_NON_RENDERED) || el.closest(SVG_UNMEASURABLE)) return;
@@ -178,8 +197,9 @@ class ActiveSupport::TestCase
       const rect = el.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return;
 
-      const bg = ascendForBackground(svg);
-      if (!bg) return;
+      const pageBg = ascendForBackground(svg);
+      if (!pageBg) return;
+      const bg = svgBackdrop(el, svg, pageBg, rect);
 
       const style = window.getComputedStyle(el);
       const paints = [];
