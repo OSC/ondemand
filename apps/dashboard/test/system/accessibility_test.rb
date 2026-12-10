@@ -137,19 +137,18 @@ class AccessibilityTest < ApplicationSystemTestCase
   test 'contrast watcher detects component boundary violations' do
     visit('/')
     page.execute_script(<<~JS)
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'btn';
-      button.textContent = 'Light';
-      button.style = 'background-color: rgb(248, 249, 250); border-color: rgb(248, 249, 250)';
-      document.getElementById('main_container').appendChild(button);
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'form-control';
+      input.style = 'border-color: rgb(248, 249, 250)';
+      document.getElementById('main_container').appendChild(input);
     JS
     error = assert_raises(Selenium::WebDriver::Error::JavascriptError) do
       assert_selector('#main_container')
     end
     assert_match(/Contrast check failed/, error.message)
-    assert_match(/"tag":"BUTTON"/, error.message)
-    assert_match(/"text":"component boundary: BUTTON Light"/, error.message)
+    assert_match(/"tag":"INPUT"/, error.message)
+    assert_match(/"text":"component boundary: INPUT text"/, error.message)
     assert_match(/"fg":"rgb\(248, 249, 250\)"/, error.message)
     assert_match(/"bg":"rgb\(255, 255, 255\)"/, error.message)
     assert_match(/"ratio":1\.05/, error.message)
@@ -159,12 +158,25 @@ class AccessibilityTest < ApplicationSystemTestCase
   test 'contrast watcher ignores disabled component boundaries' do
     visit('/')
     page.execute_script(<<~JS)
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'form-control';
+      input.style = 'border-color: rgb(248, 249, 250)';
+      input.disabled = true;
+      document.getElementById('main_container').appendChild(input);
+    JS
+    assert_selector('#main_container')
+  end
+
+  test 'contrast watcher ignores button boundaries' do
+    visit('/')
+    # buttons are identified by their text, so a light border is fine
+    page.execute_script(<<~JS)
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'btn';
       button.textContent = 'Light';
       button.style = 'background-color: rgb(248, 249, 250); border-color: rgb(248, 249, 250)';
-      button.disabled = true;
       document.getElementById('main_container').appendChild(button);
     JS
     assert_selector('#main_container')

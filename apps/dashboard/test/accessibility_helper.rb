@@ -198,9 +198,11 @@ class ActiveSupport::TestCase
       }
     }
 
+    // only form fields: buttons and links are identified by their text or icon,
+    // which are checked separately, so their borders don't need 3:1
     const COMPONENT_SELECTOR = [
-      'input:not([type="hidden"])', 'select', 'textarea', 'button', '.btn',
-      '[role="button"]', '[role="checkbox"]', '[role="radio"]', '[role="switch"]',
+      'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"])',
+      'select', 'textarea', '[role="checkbox"]', '[role="radio"]', '[role="switch"]',
       '[role="textbox"]', '[role="combobox"]'
     ].join(', ');
 
@@ -211,8 +213,7 @@ class ActiveSupport::TestCase
       return el.matches(':disabled') || el.closest('[aria-disabled="true"], .disabled') !== null;
     }
 
-    // border or background vs. what is around it. Components with neither
-    // (like btn-link) are skipped.
+    // border or background vs. what is around it, fields with neither are skipped
     function checkComponentBoundary(el) {
       if (!el.matches(COMPONENT_SELECTOR) || isInactive(el) || !el.parentElement) return;
 
