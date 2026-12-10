@@ -766,6 +766,79 @@ class BatchConnectWidgetsTest < ApplicationSystemTestCase
       assert_equal 'standard', find('#batch_connect_session_context_node_type').value
     end
   end
+
+  test 'data-option-for- keeps the value when a duplicate option with a different label is shown' do
+    form = <<~HEREDOC
+      ---
+      cluster:
+        - owens
+      form:
+        - node_type
+        - python_version
+      attributes:
+        node_type:
+          widget: select
+          options:
+            - cpu
+            - gpu
+        python_version:
+          widget: select
+          options:
+            - ['3.10', '3.10']
+            - ['3.12 (CPU build)', '3.12', data-option-for-node-type-gpu: false]
+            - ['3.12 (GPU build)', '3.12', data-option-for-node-type-cpu: false]
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      select('3.12 (CPU build)', from: bc_ele_id('python_version'))
+      assert_equal('3.12', find_value('python_version'))
+
+      # the CPU build is hidden, so its visible duplicate is selected
+      # instead of falling back to the first option.
+      select('gpu', from: bc_ele_id('node_type'))
+      assert_equal('3.12', find_value('python_version'))
+      assert_equal('3.12 (GPU build)', find("##{bc_ele_id('python_version')} option:checked").text)
+    end
+  end
+
+  test 'data-option-for- selects a duplicate label when no duplicate value is shown' do
+    form = <<~HEREDOC
+      ---
+      cluster:
+        - owens
+      form:
+        - node_type
+        - python_version
+      attributes:
+        node_type:
+          widget: select
+          options:
+            - cpu
+            - gpu
+        python_version:
+          widget: select
+          options:
+            - ['3.10', '3.10']
+            - ['Latest', '3.12', data-option-for-node-type-gpu: false]
+            - ['Latest', '3.11', data-option-for-node-type-cpu: false]
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      find("##{bc_ele_id('python_version')} option[value='3.12']").select_option
+      assert_equal('3.12', find_value('python_version'))
+
+      # no visible option has the value 3.12, so the visible option with
+      # the same label is selected instead of falling back to the first option.
+      select('gpu', from: bc_ele_id('node_type'))
+      assert_equal('3.11', find_value('python_version'))
+    end
+  end
   
   test 'form element headers support markdown and html' do
     visit new_batch_connect_session_context_url('sys/bc_jupyter')

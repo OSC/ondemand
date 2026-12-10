@@ -827,6 +827,7 @@ function sharedOptionForFromToken(str, optionForType) {
 function sharedToggleOptionsFor(_event, targetId, optionForType) {
   const options = [...document.querySelectorAll(`#${targetId} option`)];
   let hideSelectedValue = undefined;
+  let hideSelectedLabel = undefined;
 
   options.forEach(option => {
     let hide = false;
@@ -878,7 +879,8 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
     if(hide) {
       if(option.selected) {
         option.selected = false;
-        hideSelectedValue = option.textContent;
+        hideSelectedValue = option.value;
+        hideSelectedLabel = option.textContent;
       }
       var prefix = option.selected ? 'Selected' : '';
       ariaStream(`${prefix} option ${option.value} disabled for ${targetInfo}`);
@@ -906,6 +908,11 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
           return;
         }
       });
+    }
+
+    // no duplicates by value are visible, so try one with the same label
+    if (newSelectedOption === undefined && hideSelectedLabel !== undefined) {
+      newSelectedOption = options.find(ele => ele.style.display === '' && ele.textContent === hideSelectedLabel);
     }
 
     // no duplicates are visible, so just pick the first visible option
