@@ -170,8 +170,8 @@
     }
   }
 
-  // Recently used app tiles only (pinned_apps.scss black shadow is invisible on dark bg).
-  .recently-used-apps-header .app-launcher {
+  // pinned_apps.scss black shadow is invisible on dark bg (pinned + recently used tiles).
+  .app-launcher {
     box-shadow: var(--ood-elevation-shadow);
   }
 
