@@ -241,6 +241,10 @@ small.form-text {
   background-color: rgb(66, 130, 66);
 }
 
+.uppy-StatusBar.is-complete .uppy-StatusBar-statusIndicator {
+  color: rgb(66, 130, 66);
+}
+
 .uppy-StatusBar.is-waiting .uppy-StatusBar-actionBtn--upload-danger {
   background-color: rgba(var(--bs-danger-rgb), 1) !important;
   color: white;
