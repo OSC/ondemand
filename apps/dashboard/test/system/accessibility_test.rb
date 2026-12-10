@@ -74,4 +74,107 @@ class AccessibilityTest < ApplicationSystemTestCase
     assert_match(/"ratio":1\.5/, error.message)
     assert_match(/"tag":"SPAN"/, error.message)
   end
+
+  test 'contrast watcher detects icon violations' do
+    visit('/')
+    page.execute_script(<<~JS)
+      const icon = document.createElement('i');
+      icon.className = 'fas fa-pen fa-fw';
+      icon.style = 'color: lightgrey';
+      document.getElementById('main_container').appendChild(icon);
+    JS
+    error = assert_raises(Selenium::WebDriver::Error::JavascriptError) do
+      assert_selector('#main_container')
+    end
+    assert_match(/Contrast check failed/, error.message)
+    assert_match(/"tag":"I"/, error.message)
+    assert_match(/"text":"icon: fas fa-pen fa-fw"/, error.message)
+    assert_match(/"fg":"rgb\(211, 211, 211\)"/, error.message)
+    assert_match(/"bg":"rgb\(255, 255, 255\)"/, error.message)
+    assert_match(/"ratio":1\.5/, error.message)
+    assert_match(/"required":3/, error.message)
+  end
+
+  test 'contrast watcher uses the non-text ratio for icons' do
+    visit('/')
+    # grey on white is 3.95:1, would fail as text but is fine for an icon
+    page.execute_script(<<~JS)
+      const icon = document.createElement('i');
+      icon.className = 'fas fa-pen fa-fw';
+      icon.style = 'color: grey';
+      document.getElementById('main_container').appendChild(icon);
+    JS
+    assert_selector('#main_container')
+  end
+
+  test 'contrast watcher detects svg graphic violations' do
+    visit('/')
+    page.execute_script(<<~JS)
+      document.getElementById('main_container').insertAdjacentHTML('beforeend',
+        '<svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="lightgrey"/></svg>');
+    JS
+    error = assert_raises(Selenium::WebDriver::Error::JavascriptError) do
+      assert_selector('#main_container')
+    end
+    assert_match(/Contrast check failed/, error.message)
+    assert_match(/"tag":"circle"/, error.message)
+    assert_match(/"text":"svg graphic: circle"/, error.message)
+    assert_match(/"fg":"rgb\(211, 211, 211\)"/, error.message)
+    assert_match(/"bg":"rgb\(255, 255, 255\)"/, error.message)
+    assert_match(/"ratio":1\.5/, error.message)
+    assert_match(/"required":3/, error.message)
+  end
+
+  test 'contrast watcher ignores transparent svg strokes' do
+    visit('/')
+    page.execute_script(<<~JS)
+      document.getElementById('main_container').insertAdjacentHTML('beforeend',
+        '<svg width="50" height="20"><path d="M0 10 L50 10" stroke="transparent" stroke-width="20" fill="none"/></svg>');
+    JS
+    assert_selector('#main_container')
+  end
+
+  test 'contrast watcher detects component boundary violations' do
+    visit('/')
+    page.execute_script(<<~JS)
+      document.getElementById('main_container').insertAdjacentHTML('beforeend',
+        '<button type="button" class="btn btn-light">Light</button>');
+    JS
+    error = assert_raises(Selenium::WebDriver::Error::JavascriptError) do
+      assert_selector('#main_container')
+    end
+    assert_match(/Contrast check failed/, error.message)
+    assert_match(/"tag":"BUTTON"/, error.message)
+    assert_match(/"text":"component boundary: BUTTON Light"/, error.message)
+    assert_match(/"fg":"rgb\(248, 249, 250\)"/, error.message)
+    assert_match(/"bg":"rgb\(255, 255, 255\)"/, error.message)
+    assert_match(/"ratio":1\.05/, error.message)
+    assert_match(/"required":3/, error.message)
+  end
+
+  test 'contrast watcher ignores disabled component boundaries' do
+    visit('/')
+    page.execute_script(<<~JS)
+      document.getElementById('main_container').insertAdjacentHTML('beforeend',
+        '<button type="button" class="btn btn-light" disabled>Light</button>');
+    JS
+    assert_selector('#main_container')
+  end
+
+  test 'contrast watcher detects progress bar violations' do
+    visit('/')
+    page.execute_script(<<~JS)
+      document.getElementById('main_container').insertAdjacentHTML('beforeend',
+        '<div class="progress"><div class="progress-bar bg-info w-50"></div></div>');
+    JS
+    error = assert_raises(Selenium::WebDriver::Error::JavascriptError) do
+      assert_selector('#main_container')
+    end
+    assert_match(/Contrast check failed/, error.message)
+    assert_match(/"text":"progress bar"/, error.message)
+    assert_match(/"fg":"rgb\(13, 202, 240\)"/, error.message)
+    assert_match(/"bg":"rgb\(233, 236, 239\)"/, error.message)
+    assert_match(/"ratio":1\.65/, error.message)
+    assert_match(/"required":3/, error.message)
+  end
 end
