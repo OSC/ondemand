@@ -137,8 +137,12 @@ class AccessibilityTest < ApplicationSystemTestCase
   test 'contrast watcher detects component boundary violations' do
     visit('/')
     page.execute_script(<<~JS)
-      document.getElementById('main_container').insertAdjacentHTML('beforeend',
-        '<button type="button" class="btn btn-light">Light</button>');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.textContent = 'Light';
+      button.style = 'background-color: rgb(248, 249, 250); border-color: rgb(248, 249, 250)';
+      document.getElementById('main_container').appendChild(button);
     JS
     error = assert_raises(Selenium::WebDriver::Error::JavascriptError) do
       assert_selector('#main_container')
@@ -155,8 +159,13 @@ class AccessibilityTest < ApplicationSystemTestCase
   test 'contrast watcher ignores disabled component boundaries' do
     visit('/')
     page.execute_script(<<~JS)
-      document.getElementById('main_container').insertAdjacentHTML('beforeend',
-        '<button type="button" class="btn btn-light" disabled>Light</button>');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.textContent = 'Light';
+      button.style = 'background-color: rgb(248, 249, 250); border-color: rgb(248, 249, 250)';
+      button.disabled = true;
+      document.getElementById('main_container').appendChild(button);
     JS
     assert_selector('#main_container')
   end
