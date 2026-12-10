@@ -42,17 +42,17 @@ class NavTest < ActionDispatch::IntegrationTest
 
   test 'renders pinned_apps when nav_bar is empty and pinned_apps are configured' do
     stub_sys_apps
-    stub_user_configuration({pinned_apps: ['sys/*']})
+    stub_user_configuration({ pinned_apps: ['sys/*'] })
 
     get('/')
 
     assert_response(:success)
-    assert_select("nav.navbar div.collapse li.nav-item") do
-      #shows Apps dropdown buttono
-      assert_select("a.nav-link.dropdown-toggle[title = '#{I18n.t("dashboard.pinned_apps_category")}']", 1)
+    assert_select('nav.navbar div.collapse li.nav-item') do
+      # shows Apps dropdown buttono
+      assert_select("a.nav-link.dropdown-toggle[title = '#{I18n.t('dashboard.pinned_apps_category')}']", 1)
 
-      #dropdown menu list
-      assert_select("ul.dropdown-menu[title = '#{I18n.t("dashboard.pinned_apps_category")}']", 1) do
+      # dropdown menu list
+      assert_select("ul.dropdown-menu[title = '#{I18n.t('dashboard.pinned_apps_category')}']", 1) do
         # Pinned apps
         assert_select("a.dropdown-item[title='Active Jobs']", 1)
         assert_select("a.dropdown-item[title='Oakley Desktop']", 1)
@@ -62,7 +62,7 @@ class NavTest < ActionDispatch::IntegrationTest
         assert_select("a.dropdown-item[title='Jupyter Notebook']", 1)
 
         # All Apps link
-        assert_select("li[title='#{I18n.t("dashboard.nav_all_apps")}']") do
+        assert_select("li[title='#{I18n.t('dashboard.nav_all_apps')}']") do
           assert_select("a.dropdown-item[href='#{apps_index_path}']", 1)
         end
       end
@@ -71,12 +71,14 @@ class NavTest < ActionDispatch::IntegrationTest
 
   test 'does not render pinned_apps when nav_bar is empty and pinned_apps are empty' do
     stub_sys_apps
-    stub_user_configuration({pinned_apps: []})
+    stub_user_configuration({ pinned_apps: [] })
 
     get('/')
 
     assert_response(:success)
-    assert_select("nav.navbar div.collapse li.nav-item a.nav-link.dropdown-toggle[title = '#{I18n.t("dashboard.pinned_apps_category")}']", 0)
+    assert_select(
+      "nav.navbar div.collapse li.nav-item a.nav-link.dropdown-toggle[title = '#{I18n.t('dashboard.pinned_apps_category')}']", 0
+    )
   end
 
   test 'Files, Jobs, Clusters, and Interactive Apps nav_bar groups should render' do
@@ -85,20 +87,20 @@ class NavTest < ActionDispatch::IntegrationTest
 
     assert_response(:success)
 
-    #test if File menu and items exist
+    # test if File menu and items exist
     assert_select("nav.navbar div.collapse li.nav-item a.nav-link.dropdown-toggle[title='Files']", 1)
     assert_select("nav.navbar div.collapse li.nav-item ul.dropdown-menu[title='Files']", 1) do
       assert_select("li a[title='#{I18n.t('dashboard.home_directory')}']", 1)
     end
 
-    #test if Job menu and items exist
+    # test if Job menu and items exist
     assert_select("nav.navbar div.collapse li.nav-item a.nav-link.dropdown-toggle[title='Jobs']", 1)
     assert_select("nav.navbar div.collapse li.nav-item ul.dropdown-menu[title='Jobs']", 1) do
       assert_select("li a[title='Active Jobs']", 1)
       assert_select("li a[title='My Jobs']", 1)
     end
 
-    #test if Cluster menu and items exist
+    # test if Cluster menu and items exist
     assert_select("nav.navbar div.collapse li.nav-item a.nav-link.dropdown-toggle[title='Clusters']", 1)
     assert_select("nav.navbar div.collapse li.nav-item ul.dropdown-menu[title='Clusters']", 1) do
       assert_select("li a[title='Oakley Shell Access']", 1)
@@ -106,7 +108,7 @@ class NavTest < ActionDispatch::IntegrationTest
       assert_select("li a[title='System Status']", 1)
     end
 
-    #test if Interactive Apps menu and items exist
+    # test if Interactive Apps menu and items exist
     assert_select("nav.navbar div.collapse li.nav-item a.nav-link.dropdown-toggle[title='Interactive Apps']", 1)
     assert_select("nav.navbar div.collapse li.nav-item ul.dropdown-menu[title='Interactive Apps']", 1) do
       assert_select("li a[title='Jupyter Notebook']", 1)
@@ -136,7 +138,7 @@ class NavTest < ActionDispatch::IntegrationTest
 
   test 'all_apps should render' do
     stub_sys_apps
-    stub_user_configuration({show_all_apps_link: true})
+    stub_user_configuration({ show_all_apps_link: true })
     get('/')
     assert_response(:success)
     assert_select("nav.navbar div.collapse li.nav-item a.nav-link[title='#{I18n.t('dashboard.nav_all_apps')}']", 1)
@@ -144,7 +146,7 @@ class NavTest < ActionDispatch::IntegrationTest
 
   test 'all_apps should not render' do
     stub_sys_apps
-    stub_user_configuration({show_all_apps_link: false})
+    stub_user_configuration({ show_all_apps_link: false })
     get('/')
     assert_response(:success)
     assert_select("nav.navbar div.collapse li.nav-item a.nav-link[title='#{I18n.t('dashboard.nav_all_apps')}']", 0)
@@ -155,9 +157,9 @@ class NavTest < ActionDispatch::IntegrationTest
     Configuration.stubs(:app_sharing_enabled?).returns(true)
     get('/')
     assert_response(:success)
-    assert_select("nav.navbar div.collapse li.nav-item") do
-      assert_select("a.nav-link.dropdown-toggle[title = '#{I18n.t("dashboard.nav_develop_title")}']", 1)
-      assert_select("ul.dropdown-menu") do
+    assert_select('nav.navbar div.collapse li.nav-item') do
+      assert_select("a.nav-link.dropdown-toggle[title = '#{I18n.t('dashboard.nav_develop_title')}']", 1)
+      assert_select('ul.dropdown-menu') do
         assert_select('a', text: I18n.t('dashboard.nav_restart_server'))
         assert_select('a', text: I18n.t('dashboard.nav_develop_docs'))
         assert_select('a', text: I18n.t('dashboard.nav_develop_my_sandbox_apps_dev'))
@@ -170,30 +172,30 @@ class NavTest < ActionDispatch::IntegrationTest
     Configuration.stubs(:app_development_enabled?).returns(false)
     get('/')
     assert_response(:success)
-    assert_select("nav.navbar div.collapse li.nav-item") do
-      assert_select("a.nav-link.dropdown-toggle[title = '#{I18n.t("dashboard.nav_develop_title")}']", 0)
+    assert_select('nav.navbar div.collapse li.nav-item') do
+      assert_select("a.nav-link.dropdown-toggle[title = '#{I18n.t('dashboard.nav_develop_title')}']", 0)
     end
   end
 
   test 'help dropdown should render when help_bar is empty' do
     with_modified_env(
       OOD_DASHBOARD_SUPPORT_URL: '/support',
-      OOD_DASHBOARD_DOCS_URL: '/docs',
-      OOD_DASHBOARD_PASSWD_URL: '/password',
-      OOD_DASHBOARD_2FA_URL: '/two-factor'
+      OOD_DASHBOARD_DOCS_URL:    '/docs',
+      OOD_DASHBOARD_PASSWD_URL:  '/password',
+      OOD_DASHBOARD_2FA_URL:     '/two-factor'
     ) do
-        get('/')
-        assert_response(:success)
-        assert_select("nav.navbar div.collapse li.nav-item") do
-          assert_select("a.nav-link.dropdown-toggle[title = '#{I18n.t("dashboard.nav_help_title")}']", 1)
-          assert_select("ul.dropdown-menu") do
-            assert_select("a.dropdown-item[href='/support']", text: I18n.t('dashboard.nav_help_support'))
-            assert_select("a.dropdown-item[href='/docs']", text: I18n.t('dashboard.nav_help_docs'))
-            assert_select("a.dropdown-item[href='/password']", text: I18n.t('dashboard.nav_help_change_password'))
-            assert_select("a.dropdown-item[href='/two-factor']", text: I18n.t('dashboard.nav_help_two_factor'))
-          end
+      get('/')
+      assert_response(:success)
+      assert_select('nav.navbar div.collapse li.nav-item') do
+        assert_select("a.nav-link.dropdown-toggle[title = '#{I18n.t('dashboard.nav_help_title')}']", 1)
+        assert_select('ul.dropdown-menu') do
+          assert_select("a.dropdown-item[href='/support']", text: I18n.t('dashboard.nav_help_support'))
+          assert_select("a.dropdown-item[href='/docs']", text: I18n.t('dashboard.nav_help_docs'))
+          assert_select("a.dropdown-item[href='/password']", text: I18n.t('dashboard.nav_help_change_password'))
+          assert_select("a.dropdown-item[href='/two-factor']", text: I18n.t('dashboard.nav_help_two_factor'))
         end
       end
+    end
   end
 
   test 'help dropdown uses the configured support URL' do
@@ -209,20 +211,21 @@ class NavTest < ActionDispatch::IntegrationTest
     CurrentUser.stubs(:name).returns('me')
     get('/')
     assert_response(:success)
-    assert_select("nav.navbar div.collapse li.nav-item[data-content = '#{I18n.t("dashboard.nav_user", username: 'me')}']") do
-      assert_select("a.nav-link[title = '#{I18n.t("dashboard.nav_user", username: 'me')}']", 1) do
-      assert_select('span', text: "#{I18n.t("dashboard.nav_user", username: 'me')}")
-    end
+    assert_select("nav.navbar div.collapse li.nav-item[data-content = '#{I18n.t('dashboard.nav_user',
+                                                                                username: 'me')}']") do
+      assert_select("a.nav-link[title = '#{I18n.t('dashboard.nav_user', username: 'me')}']", 1) do
+        assert_select('span', text: I18n.t('dashboard.nav_user', username: 'me').to_s)
+      end
     end
   end
 
   test 'logout button should render' do
     get('/')
     assert_response(:success)
-    assert_select("nav.navbar div.collapse li.nav-item") do
-      assert_select("a.nav-link[title = '#{I18n.t("dashboard.nav_logout")}']", 1) do
-      assert_select('span', text: "#{I18n.t("dashboard.nav_logout")}")
-    end
+    assert_select('nav.navbar div.collapse li.nav-item') do
+      assert_select("a.nav-link[title = '#{I18n.t('dashboard.nav_logout')}']", 1) do
+        assert_select('span', text: I18n.t('dashboard.nav_logout').to_s)
+      end
     end
   end
 
