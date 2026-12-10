@@ -66,3 +66,7 @@ $fa-font-path: "../builds";
 
 // accessibility variables
 $link-color: rgb(31, 110, 178);
+// form field borders need 3:1 contrast with the background
+$input-border-color: #6c757d;
+$input-focus-border-color: $blue;
+$form-check-input-border: var(--bs-border-width) solid $input-border-color;

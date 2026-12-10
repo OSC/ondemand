@@ -4,3 +4,21 @@
   line-height: .5;
   border-radius: .2rem;
 }
+
+.btn-info {
+  --bs-btn-border-color: #{shade-color($info, 40%)};
+  --bs-btn-hover-border-color: #{shade-color($info, 40%)};
+  --bs-btn-active-border-color: #{shade-color($info, 40%)};
+}
+
+.btn-warning {
+  --bs-btn-border-color: #{shade-color($warning, 40%)};
+  --bs-btn-hover-border-color: #{shade-color($warning, 40%)};
+  --bs-btn-active-border-color: #{shade-color($warning, 40%)};
+}
+
+.btn-light {
+  --bs-btn-border-color: #{$gray-600};
+  --bs-btn-hover-border-color: #{$gray-600};
+  --bs-btn-active-border-color: #{$gray-600};
+}
