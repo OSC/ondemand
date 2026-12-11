@@ -55,6 +55,39 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
+  test 'a cancellation request during the final removal does not mask its result' do
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, 'file')
+      File.write(file, 'data')
+      transfer = PosixTransfer.build(action: 'rm', files: [file])
+      remove = FileUtils.method(:remove_entry_secure)
+      in_flight = lambda do |path|
+        assert transfer.cancel
+        remove.call(path)
+      end
+
+      FileUtils.stub(:remove_entry_secure, in_flight) { transfer.perform }
+
+      refute File.exist?(file)
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      refute transfer.canceled?
+      refute transfer.cancel
+    end
+  end
+
+  test 'a late cancellation request does not hide a failure of the last operation' do
+    transfer = PosixTransfer.build(action: 'rm', files: ['/unavailable'])
+    in_flight = lambda do |_path|
+      assert transfer.cancel
+      raise Errno::EACCES
+    end
+    FileUtils.stub(:remove_entry_secure, in_flight) { transfer.perform }
+
+    refute transfer.success?
+    refute transfer.canceled?
+    assert_equal [:remove], transfer.errors.attribute_names
+  end
+
   test 'a running directory copy stops at the next entry after cancellation' do
     Dir.mktmpdir do |dir|
       root = Pathname.new(dir)
@@ -84,6 +117,7 @@ class TransferLocalJobTest < ActiveJob::TestCase
       assert transfer.status.completed?
       refute transfer.success?
       assert_equal ['Transfer canceled'], transfer.errors.full_messages
+      assert transfer.canceled?
       assert_equal 1, destination.children.length
     ensure
       resume << true if worker&.alive?

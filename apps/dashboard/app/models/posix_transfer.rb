@@ -24,6 +24,7 @@ class PosixTransfer < Transfer
     super
     @state_lock = Mutex.new
     @cancellation_requested = false
+    @canceled = false
   end
 
   class << self
@@ -79,7 +80,7 @@ class PosixTransfer < Transfer
 
     begin
       steps
-      return if cancellation_requested?
+      return if stop_for_cancellation?
 
       case action
       when COPY_ACTION then cp
@@ -102,13 +103,21 @@ class PosixTransfer < Transfer
     @state_lock.synchronize { @cancellation_requested }
   end
 
+  def canceled?
+    @state_lock.synchronize { @canceled }
+  end
+
   def cancel
     @state_lock.synchronize do
+      return @canceled if status&.completed?
       return true if @cancellation_requested
       return false unless active_transfer?
 
       @cancellation_requested = true
-      finish_transfer if status.queued?
+      if status.queued?
+        @canceled = true
+        finish_transfer
+      end
       true
     end
   end
@@ -140,7 +149,7 @@ class PosixTransfer < Transfer
 
   def rm
     files.keys.each_with_index do |file, idx|
-      break if cancellation_requested?
+      break if stop_for_cancellation?
 
       FileUtils.remove_entry_secure(file)
       update_percent(idx + 1)
@@ -153,13 +162,13 @@ class PosixTransfer < Transfer
     @current_cp_step = 0
 
     files.each do |cp_info|
-      break if cancellation_requested?
+      break if stop_for_cancellation?
 
       src = copy_source(cp_info[0])
       dest = Pathname.new(cp_info[1])
 
       validate_copy_destination(src, dest)
-      break if cancellation_requested?
+      break if stop_for_cancellation?
 
       reserve_copy_directory(src, dest)
       cp_r(src, dest)
@@ -180,7 +189,7 @@ class PosixTransfer < Transfer
       FileUtils.mkdir_p(dest)
     elsif stat.directory? && !src.empty?
       src.each_child do |child|
-        break if cancellation_requested?
+        break if stop_for_cancellation?
 
         cp_r(child, dest.join(child.basename))
       end
@@ -213,7 +222,7 @@ class PosixTransfer < Transfer
 
   def mv
     files.each_with_index do |cp_info, idx|
-      break if cancellation_requested?
+      break if stop_for_cancellation?
 
       src = cp_info[0]
       dest = cp_info[1]
@@ -240,8 +249,14 @@ class PosixTransfer < Transfer
     status&.queued? || status&.running?
   end
 
+  # An in-flight operation may finish after the request. Only mark a
+  # running job canceled when the worker actually leaves work undone.
+  def stop_for_cancellation?
+    @state_lock.synchronize { @canceled = @cancellation_requested }
+  end
+
   def finish_transfer
-    errors.add(:base, 'Transfer canceled') if @cancellation_requested
+    errors.add(:base, 'Transfer canceled') if @canceled
     complete!
     self.status = OodCore::Job::Status.new(state: :completed)
   end
@@ -300,7 +315,7 @@ class PosixTransfer < Transfer
   def copy_contains_directory?(src, identities)
     # A bind mount can expose a descendant through a separate path.
     Dir.glob('**/*/', File::FNM_DOTMATCH, base: src.to_s, sort: false).any? do |entry|
-      break false if cancellation_requested?
+      break false if stop_for_cancellation?
       next false if entry == './'
 
       stat = File.lstat(File.join(src, entry.delete_suffix('/')))

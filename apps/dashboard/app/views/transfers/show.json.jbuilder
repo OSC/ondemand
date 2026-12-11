@@ -14,6 +14,6 @@ end
 
 if @transfer.errors.any?
   json.error_message @transfer.errors.full_messages.join("\n\n")
-  canceled = @transfer.is_a?(PosixTransfer) && @transfer.cancellation_requested?
+  canceled = @transfer.is_a?(PosixTransfer) && @transfer.canceled?
   json.error_summary canceled ? 'Transfer canceled' : "An error occurred: #{@transfer.action_title}"
 end
