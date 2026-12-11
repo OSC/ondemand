@@ -32,7 +32,9 @@ class SettingsController < ApplicationController
         UserCustomization.instance.public_send(action, args)
         updated = true
       rescue StandardError => e
-        alert = I18n.t('dashboard.favorites_not_updated', error: e)
+        msg_key = action.to_s.include?('favorite') ? 'favorites_not_updated' : 'settings_not_updated'
+        alert = I18n.t("dashboard.#{msg_key}", error: e)
+        break
       end
     end
 
