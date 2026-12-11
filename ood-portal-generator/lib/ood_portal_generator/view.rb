@@ -8,6 +8,7 @@ module OodPortalGenerator
     attr_reader :ssl, :protocol, :proxy_server, :ssl_proxy, :port, :dex_uri
     attr_accessor :user_map_match, :user_map_cmd, :logout_redirect, :dex_http_port, :dex_enabled
     attr_accessor :oidc_uri, :oidc_client_secret, :oidc_remote_user_claim, :oidc_client_id, :oidc_provider_metadata_url, :oidc_redirect_uri
+    attr_accessor :custom_connect_sources
 
     # let the application set the auth if it needs to
     attr_writer :auth
@@ -62,6 +63,7 @@ module OodPortalGenerator
       @security_strict_transport = opts.fetch(:security_strict_transport, !@ssl.nil?)
       @strip_proxy_headers = opts.fetch(:strip_proxy_headers, default_strip_proxy_headers)
       @strip_proxy_cookies = opts.fetch(:strip_proxy_cookies, default_strip_proxy_cookies)
+      @custom_connect_sources = opts.fetch(:custom_connect_sources, [])
 
       # Portal authentication
       @auth = opts.fetch(:auth, [])
@@ -160,7 +162,14 @@ module OodPortalGenerator
 
       http_origin = "#{@protocol}#{@proxy_server}#{csp_port}#{uri}/%{MATCH_HOST}e/%{MATCH_PORT}e/"
       wss_origin = "#{ws_proto}://#{@proxy_server}#{csp_port}#{uri}/%{MATCH_HOST}e/%{MATCH_PORT}e/"
-      "Header always set Content-Security-Policy \"connect-src #{http_origin} #{wss_origin}; form-action #{http_origin}\""
+
+      connect_sources = "#{http_origin} #{wss_origin}"
+      connect_sources = "#{connect_sources} #{custom_connect_sources.join(' ')}" unless custom_connect_sources.empty?
+
+      csp = 'Header always set Content-Security-Policy'
+      csp = "#{csp} \"connect-src #{connect_sources}; form-action #{http_origin}\""
+
+      csp
     end
 
     # Helper method to set the filename and path for access and error logs

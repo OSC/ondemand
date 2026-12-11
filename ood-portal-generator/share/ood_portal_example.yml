@@ -196,6 +196,14 @@
 # Default: [] (no custom directives)
 #custom_location_directives: []
 
+# List of custom connect-src locations to add the the
+# proxies' Content-Security-Policy header.
+# Example:
+#     custom_connect_sources:
+#       - 'https://my.custom.connect.edu/source/api'
+# Default: [] (no custom connect-src)
+#custom_connect_sources: []
+
 # Redirect user to the following URI when accessing root URI
 # Example:
 #     root_uri: '/my_uri'
