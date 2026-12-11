@@ -34,6 +34,11 @@ const helpLookup = {};
 // Note that values can have special characters so you must access with [] operator
 const aliasLookup = {};
 
+// the value of the option that was selected when every option of a select got
+// hidden, so it can be selected again once it's shown. It's a hash of the form
+// {targetId: value}
+const hiddenSelectedLookup = {};
+
 // the regular expression for mountain casing
 const mcRex = /[-_]([a-z])|([_-][0-9])|([\/])/g;
 
@@ -936,6 +941,12 @@ function sharedOptionForFromToken(str, optionForType) {
 }
 
 function sharedToggleOptionsFor(_event, targetId, optionForType) {
+  const target = document.getElementById(targetId);
+  // a single select has nothing selected when all of its options were hidden
+  // before, so it needs an option chosen too once some are visible again.
+  // This is checked before showing any options, because Chrome selects the
+  // first enabled option by itself when an option is enabled again.
+  const noneSelected = !target.multiple && target.selectedIndex === -1;
   const options = [...document.querySelectorAll(`#${targetId} option`)];
   let hideSelectedValue = undefined;
   let hideSelectedLabel = undefined;
@@ -1006,10 +1017,14 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
 
   // now that we've hidden/shown everything, let's choose what should now
   // be the current selected value.
-  // if you've hidden what _was_ selected.
-  if(hideSelectedValue !== undefined) {
-    let others = [...document.querySelectorAll(`#${targetId} option[value='${CSS.escape(hideSelectedValue)}']`)];
+  // if you've hidden what _was_ selected or nothing is selected.
+  if(hideSelectedValue !== undefined || noneSelected) {
+    let others = [];
     let newSelectedOption = undefined;
+
+    if(hideSelectedValue !== undefined) {
+      others = [...document.querySelectorAll(`#${targetId} option[value='${CSS.escape(hideSelectedValue)}']`)];
+    }
 
     // You have hidden what _was_ selected, so try to find a duplicate option that is visible
     if(others.length > 1) {
@@ -1026,6 +1041,12 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
       newSelectedOption = options.find(ele => ele.style.display === '' && ele.textContent === hideSelectedLabel);
     }
 
+    // nothing is selected because every option was hidden, so select the option
+    // that was selected then if it's visible again
+    if (newSelectedOption === undefined && noneSelected && targetId in hiddenSelectedLookup) {
+      newSelectedOption = options.find(ele => ele.style.display === '' && ele.value === hiddenSelectedLookup[targetId]);
+    }
+
     // no duplicates are visible, so just pick the first visible option
     if (newSelectedOption === undefined) {
       others = document.querySelectorAll(`#${targetId} option`);
@@ -1038,10 +1059,27 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
 
     if (newSelectedOption !== undefined) {
       newSelectedOption.selected = true;
+    } else if (hideSelectedValue !== undefined) {
+      // nothing visible can replace what was selected, so remember it for
+      // when options are shown again and clear the selection. Otherwise the
+      // browser keeps the hidden option selected, because it selects the first
+      // enabled option when one is deselected, and this one wasn't disabled yet.
+      hiddenSelectedLookup[targetId] = hideSelectedValue;
+      target.selectedIndex = -1;
     }
     
-    // now that we're done, propagate this change to data-set or data-hide handlers
-    document.getElementById(targetId).dispatchEvent((new Event('change', { bubbles: true })));
+    // now that we're done, propagate this change to data-set or data-hide handlers.
+    // nothing changed if nothing was selected before or after, and firing anyway
+    // could loop forever between selects that hide each other's options.
+    if(hideSelectedValue !== undefined || newSelectedOption !== undefined) {
+      target.dispatchEvent((new Event('change', { bubbles: true })));
+    }
+  }
+
+  // a visible option is selected, so there's nothing left to restore
+  const selectedOption = target.options[target.selectedIndex];
+  if (selectedOption !== undefined && !selectedOption.disabled) {
+    delete hiddenSelectedLookup[targetId];
   }
 }
 

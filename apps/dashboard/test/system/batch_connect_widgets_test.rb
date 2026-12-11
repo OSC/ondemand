@@ -937,6 +937,85 @@ class BatchConnectWidgetsTest < ApplicationSystemTestCase
       assert_equal('3.11', find_value('python_version'))
     end
   end
+
+  test 'data-option-for- selects the first visible option when the hidden selection stays hidden' do
+    form = <<~HEREDOC
+      ---
+      cluster:
+        - owens
+      form:
+        - python_module
+        - python_version
+      attributes:
+        python_module:
+          widget: select
+          options:
+            - ['python', 'python']
+            - ['Legacy python', 'legacy']
+            - ['Custom module', 'custom']
+        python_version:
+          widget: select
+          options:
+            - ['3.10', '3.10', data-option-for-python-module-custom: false]
+            - ['3.12', '3.12', data-option-for-python-module-custom: false, data-option-for-python-module-legacy: false]
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      select('3.12', from: bc_ele_id('python_version'))
+
+      select('Custom module', from: bc_ele_id('python_module'))
+      assert_equal('', find_value('python_version'))
+
+      # 3.12 can't be selected again, so the first visible option is selected
+      select('Legacy python', from: bc_ele_id('python_module'))
+      assert_equal('display: none;', find_option_style('python_version', '3.12'))
+      assert_equal('3.10', find_value('python_version'))
+    end
+  end
+
+  test 'data-option-for- selects the previous option again when options are shown after all were hidden' do
+    form = <<~HEREDOC
+      ---
+      cluster:
+        - owens
+      form:
+        - python_module
+        - python_version
+      attributes:
+        python_module:
+          widget: select
+          options:
+            - ['python', 'python']
+            - ['Custom module', 'custom']
+            - ['Custom path', 'custom_path']
+        python_version:
+          widget: select
+          options:
+            - ['3.10', '3.10', data-option-for-python-module-custom: false, data-option-for-python-module-custom-path: false]
+            - ['3.12', '3.12', data-option-for-python-module-custom: false, data-option-for-python-module-custom-path: false]
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      select('3.12', from: bc_ele_id('python_version'))
+
+      select('Custom module', from: bc_ele_id('python_module'))
+      assert_equal('', find_value('python_version'))
+
+      # nothing is selected now, and this change should not lose the remembered selection
+      select('Custom path', from: bc_ele_id('python_module'))
+      assert_equal('', find_value('python_version'))
+
+      # 3.12 is selected again instead of falling back to the first option
+      select('python', from: bc_ele_id('python_module'))
+      assert_equal('3.12', find_value('python_version'))
+    end
+  end
   
   test 'form element headers support markdown and html' do
     visit new_batch_connect_session_context_url('sys/bc_jupyter')

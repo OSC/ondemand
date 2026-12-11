@@ -2365,8 +2365,8 @@ class BatchConnectTest < ApplicationSystemTestCase
 
       select('3.4@2-&3', from: "#{bc_ele_id('python_version')}")
 
-      # This is a weird situation, as it currently leaves the last selected option as the 
-      # value despite it being hidden, so we will have to reset after these two cases.
+      # every option is hidden, so nothing is selected
+      assert_equal('', find_value('gpu_size'))
       assert_equal('display: none;', find_option_style('gpu_size', 'tiny'))
       assert_equal('display: none;', find_option_style('gpu_size', 'small'))
       assert_equal('display: none;', find_option_style('gpu_size', 'medium'))
@@ -2375,6 +2375,7 @@ class BatchConnectTest < ApplicationSystemTestCase
       
       select('4.0@#$%*()^!', from: "#{bc_ele_id('python_version')}")
       
+      assert_equal('', find_value('gpu_size'))
       assert_equal('display: none;', find_option_style('gpu_size', 'tiny'))
       assert_equal('display: none;', find_option_style('gpu_size', 'small'))
       assert_equal('display: none;', find_option_style('gpu_size', 'medium'))
@@ -2383,9 +2384,7 @@ class BatchConnectTest < ApplicationSystemTestCase
       
       select('<>?/\\:;', from: "#{bc_ele_id('python_version')}")
 
-      # reset so that an option is selected
-      select('medium', from: "#{bc_ele_id('gpu_size')}")
-
+      # medium is the only visible option, so it's selected
       assert_equal('medium', find_value('gpu_size'))
       assert_equal('display: none;', find_option_style('gpu_size', 'tiny'))
       assert_equal('display: none;', find_option_style('gpu_size', 'small'))
