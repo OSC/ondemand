@@ -28,6 +28,67 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
+  test 'copy rejects destinations inside the source, including symlinked ancestors' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('src')
+      nested = src.join('nested').tap(&:mkpath)
+      link = root.join('link').tap { |path| path.make_symlink(nested) }
+
+      [src, nested, link].each do |parent|
+        missing_parent = parent.join('missing')
+        dest = missing_parent.join('copy')
+        transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+        transfer.perform
+
+        refute transfer.success?
+        assert_match(/cannot copy a directory into itself/, transfer.errors.full_messages.first)
+        refute_predicate missing_parent, :exist?
+      end
+    end
+  end
+
+  test 'copy keeps an individually copied relative directory symlink visible in Files' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      target = root.join('source', 'target').tap(&:mkpath)
+      target.join('one').write('one')
+      target.join('two').write('two')
+      src = target.parent.join('link').tap { |path| path.make_symlink('target') }
+      dest_dir = root.join('real_destination', 'nested').tap(&:mkpath)
+      dest_alias = root.join('destination').tap { |path| path.make_symlink(dest_dir) }
+      dest = dest_alias.join(src.basename)
+
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+      assert transfer.valid?, transfer.errors.full_messages.join(', ')
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.join(', ')
+      assert_predicate dest, :symlink?
+      assert_predicate dest.readlink, :relative?
+      assert_includes PosixFile.new(dest_alias).ls.pluck(:name), dest.basename
+      assert_equal target.realpath, dest.realpath
+      assert_equal 1, transfer.steps
+    end
+  end
+
+  test 'copy preserves relative links inside a copied directory' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('source')
+      src.join('target').mkpath
+      src.join('link').make_symlink('target')
+      dest = root.join('destination', 'source')
+
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.join(', ')
+      assert_equal Pathname.new('target'), dest.join('link').readlink
+      assert_equal dest.join('target').realpath, dest.join('link').realpath
+    end
+  end
+
   # TODO:
   # server side needs to support copying into the SAME directory with a different name
   # test "copy supports copying to same directory with different name" do

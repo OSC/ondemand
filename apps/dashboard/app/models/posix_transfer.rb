@@ -49,7 +49,7 @@ class PosixTransfer < Transfer
     elsif copy?
       @steps = files.keys.map do |source|
         path = Pathname.new(source)
-        path.directory? ? Dir["#{source}/**/*"].length : 1
+        !path.symlink? && path.directory? ? Dir["#{source}/**/*"].length : 1
       end.sum
     elsif remove?
       @steps = names.size
@@ -136,32 +136,12 @@ class PosixTransfer < Transfer
     end
   end
 
-  # Reject a destination that resolves to the source or one of its descendants.
-  def validate_copy_destination(src, dest)
-    return if src.symlink? || !src.directory?
-    return unless resolve_copy_destination(dest).ascend.include?(src.realpath)
-
-    raise ArgumentError, "cannot copy a directory into itself: #{src} to #{dest}"
-  end
-
-  # Resolve existing ancestors even when the destination's parents do not exist.
-  def resolve_copy_destination(path)
-    path.realdirpath
-  rescue Errno::ENOENT
-    parent = path.dirname
-    raise if parent == path
-
-    resolve_copy_destination(parent).join(path.basename)
-  end
-
-  private :validate_copy_destination, :resolve_copy_destination
-
   def cp_r(src, dest, original_src = nil)
     original_src = src if original_src.nil?
     new_dest = translate_cp_path(src, dest, original_src)
 
-    if src.file? || src.symlink?
-      cp_single(src, new_dest)
+    if src.symlink? || src.file?
+      cp_single(src, new_dest, standalone: src == original_src)
     elsif src.directory? && src.empty?
       inc_cp_percent
       # TODO: probably need to preserve permissions here.
@@ -171,7 +151,7 @@ class PosixTransfer < Transfer
     end
   end
 
-  def cp_single(src, dest)
+  def cp_single(src, dest, standalone: false)
     dest_parent = dest.parent.to_s
     # TODO: probably need to preserve permissions here.
     unless File.exist?(dest_parent)
@@ -185,7 +165,7 @@ class PosixTransfer < Transfer
       # from the actual directory, so we have to ensure that the name
       # of the new link we're making is the same name as the original
       dest = dest.join(src.basename) if dest.directory?
-      FileUtils.symlink(src.readlink, dest)
+      FileUtils.symlink(copy_link_target(src, dest, standalone: standalone), dest)
     else
       # have to get the real path, validate and copy _it_
       # in case it's under a symlink outside of the allowlist.
@@ -227,5 +207,39 @@ class PosixTransfer < Transfer
     end
   rescue => e
     errors.add(:move, e.message)
+  end
+
+  private
+
+  # Reject a destination that resolves to the source or one of its descendants.
+  def validate_copy_destination(src, dest)
+    # A symlink to a directory is copied as a single link.
+    return if src.symlink? || !src.directory?
+    return unless resolve_copy_destination(dest).ascend.include?(src.realpath)
+
+    raise ArgumentError, "cannot copy a directory into itself: #{src} to #{dest}"
+  end
+
+  # Resolve existing ancestors even when the destination's parents do not exist.
+  def resolve_copy_destination(path)
+    path.realdirpath
+  rescue Errno::ENOENT
+    parent = path.dirname
+    raise if parent == path
+
+    resolve_copy_destination(parent).join(path.basename)
+  end
+
+  def copy_link_target(src, dest, standalone:)
+    target = src.readlink
+    # Links inside a copied tree retain their relative layout.
+    return target unless standalone && target.relative?
+
+    source_parent = src.parent.realpath
+    dest_parent = dest.parent.realpath
+    return target if source_parent == dest_parent
+
+    # Keep the original path components so symlink traversal stays the same.
+    File.join(source_parent.relative_path_from(dest_parent), target)
   end
 end
