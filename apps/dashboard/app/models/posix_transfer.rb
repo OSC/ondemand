@@ -20,6 +20,12 @@ class PosixTransfer < Transfer
 
   validate :validate_single_copy_destination, if: :copy?
 
+  def initialize(attributes = {})
+    super
+    @state_lock = Mutex.new
+    @cancellation_requested = false
+  end
+
   class << self
     def transfers
       # all transfers stored in the Transfer class
@@ -69,24 +75,42 @@ class PosixTransfer < Transfer
   end
 
   def perform
-    self.status = OodCore::Job::Status.new(state: :running)
-    self.started_at = Time.now.to_i
+    return unless start_transfer
 
-    # calculate number of steps prior to starting the removal of files
-    steps
+    begin
+      steps
+      return if cancellation_requested?
 
-    action_sym = action.to_sym
-    if respond_to?(action_sym)
-      send(action_sym)
-      complete!
-    else
-      errors.add(:base, "Unknown action: #{action.inspect}")
+      case action
+      when COPY_ACTION then cp
+      when MOVE_ACTION then mv
+      when REMOVE_ACTION then rm
+      else errors.add(:base, "Unknown action: #{action.inspect}")
+      end
+    rescue StandardError => e
+      errors.add(:base, e.message)
+    ensure
+      @state_lock.synchronize { finish_transfer }
     end
+  end
 
-  rescue => e
-    errors.add :base, e.message
-  ensure
-    self.status = OodCore::Job::Status.new(state: :completed)
+  def cancelable?
+    @state_lock.synchronize { active_transfer? && !@cancellation_requested }
+  end
+
+  def cancellation_requested?
+    @state_lock.synchronize { @cancellation_requested }
+  end
+
+  def cancel
+    @state_lock.synchronize do
+      return true if @cancellation_requested
+      return false unless active_transfer?
+
+      @cancellation_requested = true
+      finish_transfer if status.queued?
+      true
+    end
   end
 
   def from
@@ -116,6 +140,8 @@ class PosixTransfer < Transfer
 
   def rm
     files.keys.each_with_index do |file, idx|
+      break if cancellation_requested?
+
       FileUtils.remove_entry_secure(file)
       update_percent(idx + 1)
     rescue => e
@@ -127,10 +153,14 @@ class PosixTransfer < Transfer
     @current_cp_step = 0
 
     files.each do |cp_info|
+      break if cancellation_requested?
+
       src = Pathname.new(cp_info[0])
       dest = Pathname.new(cp_info[1])
 
       validate_copy_destination(src, dest)
+      break if cancellation_requested?
+
       reserve_copy_directory(src, dest)
       cp_r(src, dest)
     rescue => e
@@ -147,7 +177,11 @@ class PosixTransfer < Transfer
       # TODO: probably need to preserve permissions here.
       FileUtils.mkdir_p(dest)
     elsif src.directory? && !src.empty?
-      src.each_child { |child| cp_r(child, dest.join(child.basename)) }
+      src.each_child do |child|
+        break if cancellation_requested?
+
+        cp_r(child, dest.join(child.basename))
+      end
     end
   end
 
@@ -177,6 +211,8 @@ class PosixTransfer < Transfer
 
   def mv
     files.each_with_index do |cp_info, idx|
+      break if cancellation_requested?
+
       src = cp_info[0]
       dest = cp_info[1]
       FileUtils.move(src, dest, secure: true)
@@ -187,6 +223,26 @@ class PosixTransfer < Transfer
   end
 
   private
+
+  def start_transfer
+    @state_lock.synchronize do
+      return false if status&.running? || status&.completed?
+
+      self.started_at = Time.now.to_i
+      self.status = OodCore::Job::Status.new(state: :running)
+      true
+    end
+  end
+
+  def active_transfer?
+    status&.queued? || status&.running?
+  end
+
+  def finish_transfer
+    errors.add(:base, 'Transfer canceled') if @cancellation_requested
+    complete!
+    self.status = OodCore::Job::Status.new(state: :completed)
+  end
 
   def reserve_copy_directory(src, dest)
     return if src.symlink? || !src.directory?
@@ -236,6 +292,7 @@ class PosixTransfer < Transfer
   def copy_contains_directory?(src, identities)
     # A bind mount can expose a descendant through a separate path.
     Dir.glob('**/*/', File::FNM_DOTMATCH, base: src.to_s, sort: false).any? do |entry|
+      break false if cancellation_requested?
       next false if entry == './'
 
       stat = File.lstat(File.join(src, entry.delete_suffix('/')))

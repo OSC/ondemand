@@ -87,6 +87,10 @@ jQuery(function() {
     $(CONTENTID).trigger(DATATABLE_EVENTNAME.reloadTable);
   });
 
+  $(document).on('click', '.transfers-status .cancel-transfer', function (event) {
+    fileOps.cancelTransfer(event.currentTarget);
+  });
+
   $("#new-file-btn").on("click", function () {
     $(CONTENTID).trigger(EVENTNAME.newFilePrompt);
   });
@@ -641,6 +645,19 @@ class FileOps {
     $(id).fadeOut(4000);
   }
 
+  async cancelTransfer(button) {
+    button.disabled = true;
+    try {
+      const response = await fetch(button.dataset.cancelUrl, this.jsonRequestOptions('DELETE'));
+      if (!response.ok) {
+        throw new Error(response.statusText);
+      }
+    } catch (error) {
+      button.disabled = false;
+      OODAlertError(`Could not cancel the transfer: ${error.message}`);
+    }
+  }
+
   reportTransferTemplate(data) {
     let html = '';
     
@@ -666,9 +683,13 @@ class FileOps {
         `;
       }
     } else {
+      const summary = data.cancellation_requested ? 'Canceling transfer…' : data.summary;
+      const cancelButton = data.cancel_url ?
+        `<button class="btn btn-outline-secondary btn-sm ms-2 cancel-transfer" type="button" data-cancel-url="${data.cancel_url}">Cancel</button>` :
+        '';
       html += `
         <span class="text-${data.bootstrap_class}" id="${data.id}">
-          <b><i class="fas ${data.fa_label}"></i> ${data.summary}</b>
+          <b><i class="fas ${data.fa_label}"></i> ${summary}</b>${cancelButton}
         </span>
       `;
     }
@@ -684,10 +705,11 @@ class FileOps {
       that.findAndUpdateTransferStatus(newdata);
 
       if(newdata.completed) {
+        if ((!newdata.error_message || newdata.cancellation_requested) &&
+            newdata.target_dir == history.state.currentDirectory) {
+          that.reloadTable();
+        }
         if(! newdata.error_message) {
-          if(newdata.target_dir == history.state.currentDirectory) {
-            that.reloadTable();
-          }
           // 3. fade out after 5 seconds
           that.fadeOutTransferStatus(newdata)
         }

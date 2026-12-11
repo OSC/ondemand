@@ -55,8 +55,13 @@ class TransfersController < ApplicationController
   end
 
   def destroy
-    TransferLocalJob.cancel(params[:id])
-  rescue StandardError => e
-    render json: { error: e.message }, status: 500
+    transfer = Transfer.find(params[:id])
+    return head :not_found unless transfer
+
+    if transfer.is_a?(PosixTransfer) && transfer.cancel
+      head :accepted
+    else
+      render json: { error_message: 'This transfer cannot be canceled' }, status: :conflict
+    end
   end
 end

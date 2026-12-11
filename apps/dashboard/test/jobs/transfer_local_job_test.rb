@@ -26,6 +26,68 @@ class TransferLocalJobTest < ActiveJob::TestCase
       assert_equal 0, transfer.exit_status, "job exited with error #{transfer.errors.full_messages}"
       assert FileUtils.compare_file(testfile, destfile), "file was not copied"
       assert_equal 100, transfer.percent
+      refute transfer.cancel
+    end
+  end
+
+  test 'a queued local copy can be canceled before its job starts' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap { |path| path.write('data') }
+      destination = root.join('copy')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+      transfer.save
+
+      assert transfer.cancelable?
+      assert transfer.cancel
+      assert transfer.cancel
+      assert transfer.status.completed?
+      refute transfer.cancelable?
+
+      TransferLocalJob.perform_now(transfer)
+
+      assert_nil transfer.started_at
+      refute transfer.success?
+      assert_equal ['Transfer canceled'], transfer.errors.full_messages
+      refute_predicate destination, :exist?
+    ensure
+      Transfer.transfers.delete(transfer)
+    end
+  end
+
+  test 'a running directory copy stops at the next entry after cancellation' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap(&:mkpath)
+      %w[first second].each { |name| source.join(name).write(name) }
+      destination = root.join('copy')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+      started = Queue.new
+      resume = Queue.new
+      transfer.define_singleton_method(:update_percent) do |step|
+        super(step)
+        if step == 1
+          started << true
+          resume.pop
+        end
+      end
+
+      worker = Thread.new { transfer.perform }
+      Timeout.timeout(5) { started.pop }
+      assert transfer.cancelable?
+      assert transfer.cancel
+      assert transfer.status.running?
+      refute transfer.cancelable?
+      resume << true
+      assert worker.join(5)
+
+      assert transfer.status.completed?
+      refute transfer.success?
+      assert_equal ['Transfer canceled'], transfer.errors.full_messages
+      assert_equal 1, destination.children.length
+    ensure
+      resume << true if worker&.alive?
+      worker&.join(5)
     end
   end
 
