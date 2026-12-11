@@ -170,13 +170,15 @@ class PosixTransfer < Transfer
   end
 
   def cp_r(src, dest)
-    if src.symlink? || src.file?
+    # Predicate methods silently return false when the entry has disappeared.
+    stat = src.lstat
+    if stat.symlink? || stat.file?
       cp_single(src, dest)
-    elsif src.directory? && src.empty?
+    elsif stat.directory? && src.empty?
       inc_cp_percent
       # TODO: probably need to preserve permissions here.
       FileUtils.mkdir_p(dest)
-    elsif src.directory? && !src.empty?
+    elsif stat.directory? && !src.empty?
       src.each_child do |child|
         break if cancellation_requested?
 

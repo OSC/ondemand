@@ -91,6 +91,26 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
+  test 'a vanished source reports an error and the next item still copies' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      missing = root.join('first').tap { |path| path.write('first') }
+      present = root.join('second').tap { |path| path.write('second') }
+      dest = root.join('dest')
+      transfer = PosixTransfer.build(action: 'cp', files: {
+        missing.to_s => dest.join('first').to_s, present.to_s => dest.join('second').to_s
+      })
+      assert transfer.valid?
+      missing.unlink
+      TransferLocalJob.perform_now(transfer)
+
+      refute transfer.success?
+      assert_includes transfer.errors[:copy].sole, missing.to_s
+      refute_predicate dest.join('first'), :exist?
+      assert_equal 'second', dest.join('second').read
+    end
+  end
+
   test 'two accepted copies cannot overwrite the same destination file' do
     Dir.mktmpdir do |dir|
       root = Pathname.new(dir)
