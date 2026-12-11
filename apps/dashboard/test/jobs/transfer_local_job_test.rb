@@ -29,6 +29,26 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
+  test 'directory copy preserves descendant names even when the source path repeats' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source')
+      relative = File.join('archive', source.to_s.delete_prefix('/'), 'report.txt')
+      input = source.join(relative)
+      input.dirname.mkpath
+      input.write('data')
+
+      [source.to_s, "#{source}/"].each_with_index do |path, index|
+        destination = root.join("copy-#{index}")
+        transfer = PosixTransfer.build(action: 'cp', files: { path => destination.to_s })
+        transfer.perform
+
+        assert transfer.success?, transfer.errors.full_messages.join(', ')
+        assert_equal 'data', destination.join(relative).read
+      end
+    end
+  end
+
   test 'copy rejects destinations inside the source, including symlinked ancestors' do
     Dir.mktmpdir do |dir|
       root = Pathname.new(dir)

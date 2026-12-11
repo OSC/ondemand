@@ -138,18 +138,15 @@ class PosixTransfer < Transfer
     end
   end
 
-  def cp_r(src, dest, original_src = nil)
-    original_src = src if original_src.nil?
-    new_dest = translate_cp_path(src, dest, original_src)
-
+  def cp_r(src, dest)
     if src.symlink? || src.file?
-      cp_single(src, new_dest)
+      cp_single(src, dest)
     elsif src.directory? && src.empty?
       inc_cp_percent
       # TODO: probably need to preserve permissions here.
-      FileUtils.mkdir_p(new_dest)
+      FileUtils.mkdir_p(dest)
     elsif src.directory? && !src.empty?
-      src.each_child { |child| cp_r(child, dest, original_src) }
+      src.each_child { |child| cp_r(child, dest.join(child.basename)) }
     end
   end
 
@@ -177,20 +174,6 @@ class PosixTransfer < Transfer
     end
 
     inc_cp_percent
-  end
-
-  # you're copying /tmp/dir to /home/users/foo
-  # you've descended /tmp/dir down to say /tmp/dir/one/two/three/foo.txt
-  # So you want to translate the src - /tmp/dir/one/two/three/foo.txt
-  # to the destination path (dest) using relative path one/two/three/foo.txt
-  # (relative to the orginal_src which is /tmp/dir)
-  def translate_cp_path(src, dest, original_src)
-
-    # no translation needed if you're not descending into a directory
-    return dest if src == original_src
-
-    relative_path = src.to_s.gsub("#{original_src}/", '')
-    dest.join(relative_path)
   end
 
   # FIXME: copy commands are the only thing that use their own variable
