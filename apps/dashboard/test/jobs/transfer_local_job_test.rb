@@ -1,4 +1,5 @@
 require 'test_helper'
+require 'minitest/mock'
 
 class TransferLocalJobTest < ActiveJob::TestCase
   # Override test.rb's AsyncAdapter so enqueueing cannot start a copy.
@@ -48,6 +49,29 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
+  test 'copy rejects a destination ancestor with the identity of the source or a source descendant' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('src')
+      nested = src.join('.hidden', 'nested').tap(&:mkpath)
+      mount = root.join('mount').tap(&:mkpath)
+      dest = mount.join('missing', 'copy')
+      real_stat = File.method(:stat)
+
+      [src, nested].each do |aliased_dir|
+        transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+        aliased_stat = aliased_dir.stat
+        # Simulate the directory identity exposed through a bind mount.
+        stat = ->(path) { path.to_s == mount.to_s ? aliased_stat : real_stat.call(path) }
+        File.stub(:stat, stat) { transfer.perform }
+
+        refute transfer.success?
+        assert_match(/cannot copy a directory into itself/, transfer.errors.full_messages.first)
+        assert_empty mount.children
+      end
+    end
+  end
+
   test 'copy keeps an individually copied relative directory symlink visible in Files' do
     Dir.mktmpdir do |dir|
       root = Pathname.new(dir)
@@ -77,7 +101,9 @@ class TransferLocalJobTest < ActiveJob::TestCase
       root = Pathname.new(dir)
       src = root.join('source')
       src.join('target').mkpath
+      src.join('target', 'file').write('data')
       src.join('link').make_symlink('target')
+      src.join('indirect').make_symlink('link/file')
       dest = root.join('destination', 'source')
 
       transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
@@ -86,6 +112,45 @@ class TransferLocalJobTest < ActiveJob::TestCase
       assert transfer.success?, transfer.errors.full_messages.join(', ')
       assert_equal Pathname.new('target'), dest.join('link').readlink
       assert_equal dest.join('target').realpath, dest.join('link').realpath
+      assert_equal Pathname.new('link/file'), dest.join('indirect').readlink
+      assert_equal 'data', dest.join('indirect').read
+    end
+  end
+
+  test 'copy links to the copied target when both are selected in either order' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      target = root.join('source', 'target').tap(&:mkpath)
+      link = target.dirname.join('link').tap { |path| path.make_symlink('target') }
+
+      ['link-first', 'target-first'].each do |name|
+        dest = root.join(name).tap(&:mkpath)
+        entries = [[link.to_s, dest.join('link').to_s], [target.to_s, dest.join('target').to_s]]
+        entries.reverse! if name == 'target-first'
+        transfer = PosixTransfer.build(action: 'cp', files: entries.to_h)
+        transfer.perform
+
+        assert transfer.success?, transfer.errors.full_messages.join(', ')
+        assert_equal dest.join('target').realpath, dest.join('link').realpath
+      end
+    end
+  end
+
+  test 'copy keeps a nested relative link to a target outside the copied directory visible' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('source', 'tree').tap(&:mkpath)
+      target = src.dirname.join('target').tap(&:mkpath)
+      src.join('link').make_symlink('../target')
+      dest = target.join('tree')
+
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.join(', ')
+      assert_predicate dest.join('link').readlink, :relative?
+      assert_includes PosixFile.new(dest).ls.pluck(:name), Pathname.new('link')
+      assert_equal target.realpath, dest.join('link').realpath
     end
   end
 

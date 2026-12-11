@@ -123,6 +123,7 @@ class PosixTransfer < Transfer
 
   def cp
     @current_cp_step = 0
+    @copy_destinations = nil
 
     files.each do |cp_info|
       src = Pathname.new(cp_info[0])
@@ -134,6 +135,8 @@ class PosixTransfer < Transfer
       Rails.logger.warn("error encountered during copy: #{e}")
       errors.add(:copy, e.message)
     end
+  ensure
+    @copy_destinations = nil
   end
 
   def cp_r(src, dest, original_src = nil)
@@ -141,7 +144,7 @@ class PosixTransfer < Transfer
     new_dest = translate_cp_path(src, dest, original_src)
 
     if src.symlink? || src.file?
-      cp_single(src, new_dest, standalone: src == original_src)
+      cp_single(src, new_dest)
     elsif src.directory? && src.empty?
       inc_cp_percent
       # TODO: probably need to preserve permissions here.
@@ -151,7 +154,7 @@ class PosixTransfer < Transfer
     end
   end
 
-  def cp_single(src, dest, standalone: false)
+  def cp_single(src, dest)
     dest_parent = dest.parent.to_s
     # TODO: probably need to preserve permissions here.
     unless File.exist?(dest_parent)
@@ -165,7 +168,7 @@ class PosixTransfer < Transfer
       # from the actual directory, so we have to ensure that the name
       # of the new link we're making is the same name as the original
       dest = dest.join(src.basename) if dest.directory?
-      FileUtils.symlink(copy_link_target(src, dest, standalone: standalone), dest)
+      FileUtils.symlink(copy_link_target(src, dest), dest)
     else
       # have to get the real path, validate and copy _it_
       # in case it's under a symlink outside of the allowlist.
@@ -215,9 +218,33 @@ class PosixTransfer < Transfer
   def validate_copy_destination(src, dest)
     # A symlink to a directory is copied as a single link.
     return if src.symlink? || !src.directory?
-    return unless resolve_copy_destination(dest).ascend.include?(src.realpath)
+
+    ancestors = resolve_copy_destination(dest).ascend.filter_map do |path|
+      directory_identity(path.stat)
+    rescue Errno::ENOENT
+      nil
+    end.to_set
+    return unless copy_contains_directory?(src, ancestors)
 
     raise ArgumentError, "cannot copy a directory into itself: #{src} to #{dest}"
+  end
+
+  def copy_contains_directory?(src, identities)
+    return true if identities.include?(directory_identity(src.stat))
+
+    # A bind mount can expose a descendant through a separate path.
+    Dir.glob('**/*/', File::FNM_DOTMATCH, base: src.to_s).any? do |entry|
+      next false if entry == './'
+
+      stat = src.join(entry.delete_suffix('/')).lstat
+      stat.directory? && identities.include?(directory_identity(stat))
+    rescue Errno::ENOENT
+      false
+    end
+  end
+
+  def directory_identity(stat)
+    [stat.dev, stat.ino]
   end
 
   # Resolve existing ancestors even when the destination's parents do not exist.
@@ -230,16 +257,52 @@ class PosixTransfer < Transfer
     resolve_copy_destination(parent).join(path.basename)
   end
 
-  def copy_link_target(src, dest, standalone:)
+  def copy_link_target(src, dest)
     target = src.readlink
-    # Links inside a copied tree retain their relative layout.
-    return target unless standalone && target.relative?
+    return target if target.absolute?
 
-    source_parent = src.parent.realpath
-    dest_parent = dest.parent.realpath
-    return target if source_parent == dest_parent
+    source_parent = src.dirname.realpath
+    dest_parent = dest.dirname.realpath
+    source_target = source_parent.join(target)
+
+    copied_target = copied_target_destination(source_target)
+    return copied_target.relative_path_from(dest_parent) if copied_target
+    return target if source_parent == dest_parent || !source_target.exist?
 
     # Keep the original path components so symlink traversal stays the same.
     File.join(source_parent.relative_path_from(dest_parent), target)
+  end
+
+  def copied_target_destination(path)
+    # Keep references through intermediate symlinks that are copied too.
+    unless path.each_filename.include?('..')
+      destination = mapped_copy_destination(path.cleanpath)
+      return destination if destination
+    end
+
+    # Resolve the parent while keeping a target that is itself a symlink intact.
+    mapped_copy_destination(path.dirname.realpath.join(path.basename))
+  rescue Errno::ENOENT, Errno::ENOTDIR, Errno::EACCES, Errno::ELOOP
+    nil
+  end
+
+  def mapped_copy_destination(target)
+    target.ascend do |source|
+      destination = copy_destinations[source]
+      next unless destination
+
+      parent = resolve_copy_destination(destination.dirname)
+      return parent.join(destination.basename, target.relative_path_from(source))
+    end
+    nil
+  end
+
+  def copy_destinations
+    @copy_destinations ||= files.each_with_object({}) do |(source, destination), paths|
+      path = Pathname.new(source)
+      paths[path.dirname.realpath.join(path.basename)] = Pathname.new(destination)
+    rescue Errno::ENOENT, Errno::ENOTDIR, Errno::EACCES, Errno::ELOOP
+      next
+    end
   end
 end
