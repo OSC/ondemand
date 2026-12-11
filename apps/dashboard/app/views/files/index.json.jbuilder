@@ -11,6 +11,7 @@ json.files @files do |f|
   json.id f[:id]
   json.type f[:directory] ? 'd' : 'f'
   json.name f[:name]
+  json.dangling_symlink true if f[:dangling_symlink]
 
   json.url files_path(@filesystem, @path.join(f[:name]).to_s) if (f[:directory] || f[:downloadable])
   json.download_url url_encode_url_path(files_path(@filesystem, @path.join(f[:name]).to_s, download: '1').to_s) if f[:downloadable]

@@ -107,11 +107,9 @@ class PosixFile
   end
 
   def ls
-    path.each_child.map do |child_path|
-      PosixFile.new(child_path)
-    end.select(&:valid?)
-        .map(&:to_h)
-        .sort_by { |p| [ p[:directory] ? 0 : 1, p[:name] ] }
+    path.each_child.filter_map do |child_path|
+      PosixFile.new(child_path).listing_entry
+    end.sort_by { |p| [ p[:directory] ? 0 : 1, p[:name] ] }
   end
 
   def valid?
@@ -245,5 +243,35 @@ class PosixFile
   # allow implicit conversion to String
   def to_str
     to_s
+  end
+
+  protected
+
+  def listing_entry
+    return to_h if valid?
+    return unless dangling_symlink? && valid_encoding? && dangling_symlink_allowed?
+
+    to_h.merge(dangling_symlink: true, directory: false, downloadable: false)
+  end
+
+  private
+
+  def dangling_symlink_allowed?
+    policy = AllowlistPolicy.default
+    parent = path.dirname.realpath
+    policy.permitted?(parent) && policy.permitted?(parent.join(path.readlink))
+  rescue SystemCallError
+    false
+  end
+
+  def dangling_symlink?
+    return false unless stat&.symlink?
+
+    path.stat
+    false
+  rescue Errno::ENOENT, Errno::ENOTDIR
+    true
+  rescue Errno::EACCES, Errno::ELOOP
+    false
   end
 end

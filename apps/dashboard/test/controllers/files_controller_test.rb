@@ -17,6 +17,20 @@ class FilesControllerTest < ActionController::TestCase
     ]
   end
 
+  test 'directory JSON exposes a dangling link without target URLs' do
+    Dir.mktmpdir do |dir|
+      File.symlink('missing', File.join(dir, 'link'))
+
+      get :fs, params: { fs: 'fs', filepath: dir }, format: :json
+
+      assert_response :success
+      entry = JSON.parse(response.body).fetch('files').sole
+      assert_equal 'link', entry.fetch('name')
+      assert entry.fetch('dangling_symlink')
+      assert_empty entry.slice('url', 'download_url', 'edit_url')
+    end
+  end
+
   test 'empty path is parsed' do
     @controller.send(:parse_path, '', 'fs')
     path = @controller.instance_variable_get(:@path)
