@@ -31,6 +31,23 @@ class FilesControllerTest < ActionController::TestCase
     end
   end
 
+  test 'unresolvable symlink targets do not suppress other directory entries' do
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, 'visible'), 'data')
+      File.symlink('missing', File.join(dir, 'broken'))
+      File.symlink('x' * 260, File.join(dir, 'long-component'))
+      File.symlink("invalid-\xff".b, File.join(dir, 'invalid-encoding'))
+
+      get :fs, params: { fs: 'fs', filepath: dir }, format: :json
+
+      assert_response :success
+      data = JSON.parse(response.body)
+      refute data.key?('error_message')
+      assert_equal %w[broken visible], data.fetch('files').pluck('name')
+      assert data.fetch('files').first.fetch('dangling_symlink')
+    end
+  end
+
   test 'empty path is parsed' do
     @controller.send(:parse_path, '', 'fs')
     path = @controller.instance_variable_get(:@path)

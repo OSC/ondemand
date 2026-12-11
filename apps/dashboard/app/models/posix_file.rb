@@ -259,7 +259,10 @@ class PosixFile
   def dangling_symlink_allowed?
     policy = AllowlistPolicy.default
     parent = path.dirname.realpath
-    policy.permitted?(parent) && policy.permitted?(parent.join(path.readlink))
+    target = path.readlink
+    return false unless target.to_s.valid_encoding?
+
+    policy.permitted?(parent) && policy.permitted?(parent.join(target))
   rescue SystemCallError
     false
   end
@@ -271,7 +274,8 @@ class PosixFile
     false
   rescue Errno::ENOENT, Errno::ENOTDIR
     true
-  rescue Errno::EACCES, Errno::ELOOP
+  rescue SystemCallError
+    # Only missing or non-directory targets are safe to classify as dangling.
     false
   end
 end
