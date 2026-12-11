@@ -40,12 +40,37 @@ class TransferLocalJobTest < ActiveJob::TestCase
         missing_parent = parent.join('missing')
         dest = missing_parent.join('copy')
         transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+        transfer.expects(:copy_contains_directory?).never
+        refute transfer.valid?
+        assert_match(/cannot copy a directory into itself/, transfer.errors.full_messages.first)
+
+        transfer.errors.clear
         transfer.perform
 
         refute transfer.success?
         assert_match(/cannot copy a directory into itself/, transfer.errors.full_messages.first)
         refute_predicate missing_parent, :exist?
       end
+    end
+  end
+
+  test 'copy rejects an invalid entry in a batch and completes the other entries' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('src').tap(&:mkpath)
+      invalid_dest = src.join('copy')
+      file = root.join('file').tap { |path| path.write('data') }
+      valid_dest = root.join('copy')
+      files = { src.to_s => invalid_dest.to_s, file.to_s => valid_dest.to_s }
+      transfer = PosixTransfer.build(action: 'cp', files: files)
+
+      assert transfer.valid?, transfer.errors.full_messages.join(', ')
+      transfer.perform
+
+      refute transfer.success?
+      assert_match(/cannot copy a directory into itself/, transfer.errors.full_messages.first)
+      refute_predicate invalid_dest, :exist?
+      assert_equal 'data', valid_dest.read
     end
   end
 
@@ -72,7 +97,7 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
-  test 'copy keeps an individually copied relative directory symlink visible in Files' do
+  test 'copy preserves the target text of an individually copied relative directory symlink' do
     Dir.mktmpdir do |dir|
       root = Pathname.new(dir)
       target = root.join('source', 'target').tap(&:mkpath)
@@ -80,6 +105,7 @@ class TransferLocalJobTest < ActiveJob::TestCase
       target.join('two').write('two')
       src = target.parent.join('link').tap { |path| path.make_symlink('target') }
       dest_dir = root.join('real_destination', 'nested').tap(&:mkpath)
+      dest_target = dest_dir.join('target').tap(&:mkpath)
       dest_alias = root.join('destination').tap { |path| path.make_symlink(dest_dir) }
       dest = dest_alias.join(src.basename)
 
@@ -89,10 +115,26 @@ class TransferLocalJobTest < ActiveJob::TestCase
 
       assert transfer.success?, transfer.errors.full_messages.join(', ')
       assert_predicate dest, :symlink?
-      assert_predicate dest.readlink, :relative?
-      assert_includes PosixFile.new(dest_alias).ls.pluck(:name), dest.basename
-      assert_equal target.realpath, dest.realpath
+      assert_equal src.readlink, dest.readlink
+      assert_equal dest_target.realpath, dest.realpath
       assert_equal 1, transfer.steps
+    end
+  end
+
+  test 'copy of a directory symlink into its target copies just the link' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      target = root.join('target').tap(&:mkpath)
+      src = root.join('link').tap { |path| path.make_symlink(target) }
+      dest = target.join('link')
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+
+      assert transfer.valid?, transfer.errors.full_messages.join(', ')
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.join(', ')
+      assert_equal [dest], target.children
+      assert_equal src.readlink, dest.readlink
     end
   end
 
@@ -136,21 +178,39 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
-  test 'copy keeps a nested relative link to a target outside the copied directory visible' do
+  test 'copy preserves links to a parent or sibling and retains trailing slashes' do
     Dir.mktmpdir do |dir|
       root = Pathname.new(dir)
       src = root.join('source', 'tree').tap(&:mkpath)
-      target = src.dirname.join('target').tap(&:mkpath)
-      src.join('link').make_symlink('../target')
-      dest = target.join('tree')
+      src.dirname.join('common').mkpath
+      dest = root.join('destination', 'tree')
+      common = dest.dirname.join('common').tap(&:mkpath)
+      src.join('file').write('data')
+      links = { 'up' => '..', 'sibling' => '../common', 'dangling' => 'missing', 'slash' => 'file/' }
+      links.each { |name, target| src.join(name).make_symlink(target) }
 
       transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
       transfer.perform
 
       assert transfer.success?, transfer.errors.full_messages.join(', ')
-      assert_predicate dest.join('link').readlink, :relative?
-      assert_includes PosixFile.new(dest).ls.pluck(:name), Pathname.new('link')
-      assert_equal target.realpath, dest.join('link').realpath
+      links.each { |name, target| assert_equal target, dest.join(name).readlink.to_s }
+      assert_equal dest.dirname.realpath, dest.join('up').realpath
+      assert_equal common.realpath, dest.join('sibling').realpath
+      refute_predicate dest.join('slash'), :exist?
+    end
+  end
+
+  test 'copy or move reports a conflict when a dangling symlink occupies the destination' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      file = root.join('file').tap { |path| path.write('data') }
+      dest = root.join('link').tap { |path| path.make_symlink('missing') }
+
+      %w[cp mv].each do |action|
+        transfer = PosixTransfer.build(action: action, files: { file.to_s => dest.to_s })
+        refute transfer.valid?
+        assert_includes transfer.errors[:files], "these files already exist: #{dest}"
+      end
     end
   end
 
