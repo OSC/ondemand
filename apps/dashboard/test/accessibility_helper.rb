@@ -27,6 +27,41 @@ class ActiveSupport::TestCase
       return (lighter + 0.05) / (darker + 0.05);
     }
 
+    // WCAG 1.4.11 non-text contrast
+    const NON_TEXT_RATIO = 3.0;
+
+    function parseColor(color) {
+      const match = color && color.match(/rgba?\\(([^)]+)\\)/);
+      if (!match) return null;
+
+      const parts = match[1].split(/[\\s,\\/]+/).filter(part => part !== '').map(parseFloat);
+      return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+    }
+
+    function isTransparent(color) {
+      const parsed = parseColor(color);
+      return !parsed || parsed.a === 0;
+    }
+
+    // flatten rgba() colors onto the background they are drawn over
+    function blend(color, backdrop, opacity = 1) {
+      const c = parseColor(color);
+      const b = parseColor(backdrop);
+      if (!c || !b) return null;
+
+      const alpha = c.a * opacity;
+      const mix = (front, back) => Math.round(front * alpha + back * (1 - alpha));
+      return `rgb(${mix(c.r, b.r)}, ${mix(c.g, b.g)}, ${mix(c.b, b.b)})`;
+    }
+
+    // one passing indicator (fill, stroke, border) is enough
+    function bestContrast(indicators, bg) {
+      return indicators
+        .filter(fg => fg)
+        .map(fg => ({ fg, ratio: getContrastRatio(fg, bg) }))
+        .reduce((best, current) => (!best || current.ratio > best.ratio ? current : best), null);
+    }
+
     function isVisible(el) {
       const style = window.getComputedStyle(el);
       return style.display !== 'none'
@@ -45,6 +80,15 @@ class ActiveSupport::TestCase
         }
       });
       return textFound;
+    }
+
+    // FontAwesome icons have no text, the glyph is in ::before
+    function isIcon(el) {
+      const before = window.getComputedStyle(el, '::before');
+      const content = before.content;
+      if (!content || content === 'none' || content === 'normal' || content === '""') return false;
+
+      return /Font Awesome/i.test(before.fontFamily);
     }
 
     function getEffectiveBackground(el) {
@@ -79,11 +123,19 @@ class ActiveSupport::TestCase
       return bg;
     }
 
-    function checkElement(el) {
-      if (el.nodeType !== Node.ELEMENT_NODE) return;
+    function reportViolation(el, text, fg, bg, ratio, required) {
+      const contrastViolation = {
+        tag: el.tagName,
+        text,
+        fg, bg,
+        ratio: Math.round(ratio * 100) / 100,
+        required,
+        path: el.closest('[id]')?.id || el.getAttribute('class') || ''
+      };
+      throw `Contrast check failed. Failing element: ${JSON.stringify(contrastViolation)}`;
+    }
 
-      if (!isVisible(el) || !hasText(el) || el.classList.contains('sr-only') || el.classList.contains('visually-hidden')) return;
-
+    function checkText(el) {
       const style = window.getComputedStyle(el);
       const fg = style.color;
       var bg = ascendForBackground(el)
@@ -97,16 +149,159 @@ class ActiveSupport::TestCase
       const isLargeText = fontSize >= 24 || (isBold && fontSize >= 18.67);
       const required = isLargeText ? 3.0 : 4.5;
       if (ratio < required) {
-        const contrastViolation = {
-          tag: el.tagName,
-          text: el.innerText?.slice(0, 50),
-          fg, bg,
-          ratio: Math.round(ratio * 100) / 100,
-          required,
-          path: el.closest('[id]')?.id || el.className
-        };
-        throw `Contrast check failed. Failing element: ${JSON.stringify(contrastViolation)}`;
+        reportViolation(el, el.innerText?.slice(0, 50), fg, bg, ratio, required);
       }
+    }
+
+    function checkIcon(el) {
+      const bg = ascendForBackground(el);
+      const fg = blend(window.getComputedStyle(el, '::before').color, bg);
+      if (!fg || !bg) return;
+
+      const ratio = getContrastRatio(fg, bg);
+      if (ratio < NON_TEXT_RATIO) {
+        reportViolation(el, `icon: ${el.className}`, fg, bg, ratio, NON_TEXT_RATIO);
+      }
+    }
+
+    // shapes in these are not drawn directly
+    const SVG_NON_RENDERED = 'defs, clipPath, mask, marker, pattern, symbol';
+
+    // uppy draws its file preview icons over a separate svg, so we can't find their real background
+    const SVG_UNMEASURABLE = '.uppy-Dashboard-Item-preview';
+
+    // a shape drawn inside an earlier filled shape of the same svg (like a white x on
+    // a dark circle) is seen against that shape, not the page
+    function svgBackdrop(el, svg, bg, rect) {
+      var backdrop = bg;
+      for (const other of svg.querySelectorAll('*')) {
+        if (other === el) break;
+        if (!(other instanceof SVGGeometryElement) || other.closest(SVG_NON_RENDERED)) continue;
+
+        const r = other.getBoundingClientRect();
+        const covers = r.left <= rect.left + 0.5 && r.top <= rect.top + 0.5
+          && r.right >= rect.right - 0.5 && r.bottom >= rect.bottom - 0.5;
+        const style = window.getComputedStyle(other);
+        if (!covers || style.fill === 'none' || isTransparent(style.fill)) continue;
+
+        backdrop = blend(style.fill, backdrop, parseFloat(style.fillOpacity)) || backdrop;
+      }
+      return backdrop;
+    }
+
+    function checkSvgShape(el) {
+      const svg = el.ownerSVGElement;
+      if (!svg || el.closest(SVG_NON_RENDERED) || el.closest(SVG_UNMEASURABLE)) return;
+      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
+
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return;
+
+      const pageBg = ascendForBackground(svg);
+      if (!pageBg) return;
+      const bg = svgBackdrop(el, svg, pageBg, rect);
+
+      const style = window.getComputedStyle(el);
+      const paints = [];
+      if (el.tagName.toLowerCase() !== 'line' && style.fill !== 'none') {
+        paints.push([style.fill, parseFloat(style.fillOpacity)]);
+      }
+      if (style.stroke !== 'none' && parseFloat(style.strokeWidth) > 0) {
+        paints.push([style.stroke, parseFloat(style.strokeOpacity)]);
+      }
+      // skip transparent paint (like click areas) and url() gradients
+      const indicators = paints
+        .filter(([color, opacity]) => !isTransparent(color) && opacity > 0)
+        .map(([color, opacity]) => blend(color, bg, opacity));
+      const best = bestContrast(indicators, bg);
+      if (!best) return;
+
+      if (best.ratio < NON_TEXT_RATIO) {
+        reportViolation(el, `svg graphic: ${el.tagName} ${svg.getAttribute('class') || ''}`.trim(), best.fg, bg, best.ratio, NON_TEXT_RATIO);
+      }
+    }
+
+    // only form fields: buttons and links are identified by their text or icon,
+    // which are checked separately, so their borders don't need 3:1
+    const COMPONENT_SELECTOR = [
+      'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"])',
+      'select', 'textarea', '[role="checkbox"]', '[role="radio"]', '[role="switch"]',
+      '[role="textbox"]', '[role="combobox"]'
+    ].join(', ');
+
+    // can't measure these when the browser draws them itself
+    const NATIVE_WIDGET_SELECTOR = 'input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"]';
+
+    function isInactive(el) {
+      return el.matches(':disabled') || el.closest('[aria-disabled="true"], .disabled') !== null;
+    }
+
+    // border or background vs. what is around it, fields with neither are skipped
+    function checkComponentBoundary(el) {
+      if (!el.matches(COMPONENT_SELECTOR) || isInactive(el) || !el.parentElement) return;
+
+      const style = window.getComputedStyle(el);
+      if (style.appearance !== 'none' && el.matches(NATIVE_WIDGET_SELECTOR)) return;
+
+      const adjacent = ascendForBackground(el.parentElement);
+      if (!adjacent) return;
+
+      const indicators = [];
+      if (!isTransparent(style.backgroundColor)) {
+        indicators.push(blend(style.backgroundColor, adjacent));
+      }
+      ['Top', 'Right', 'Bottom', 'Left'].forEach(side => {
+        const width = parseFloat(style[`border${side}Width`]);
+        const borderStyle = style[`border${side}Style`];
+        const color = style[`border${side}Color`];
+        if (width > 0 && borderStyle !== 'none' && borderStyle !== 'hidden' && !isTransparent(color)) {
+          indicators.push(blend(color, adjacent));
+        }
+      });
+
+      const best = bestContrast(indicators, adjacent);
+      if (!best) return;
+
+      if (best.ratio < NON_TEXT_RATIO) {
+        const label = el.innerText?.trim() || el.getAttribute('aria-label') || el.getAttribute('name') || el.getAttribute('type') || '';
+        reportViolation(el, `component boundary: ${el.tagName} ${label}`.trim().slice(0, 70), best.fg, adjacent, best.ratio, NON_TEXT_RATIO);
+      }
+    }
+
+    // progress bars without a text value, bar vs. track
+    function checkProgressBar(el) {
+      if (!el.classList.contains('progress-bar') || el.textContent.trim() !== '' || !el.parentElement) return;
+
+      const track = ascendForBackground(el.parentElement);
+      if (!track) return;
+
+      const fill = blend(window.getComputedStyle(el).backgroundColor, track);
+      if (!fill) return;
+
+      const ratio = getContrastRatio(fill, track);
+      if (ratio < NON_TEXT_RATIO) {
+        reportViolation(el, 'progress bar', fill, track, ratio, NON_TEXT_RATIO);
+      }
+    }
+
+    function checkElement(el) {
+      if (el.nodeType !== Node.ELEMENT_NODE) return;
+      if (el.classList.contains('sr-only') || el.classList.contains('visually-hidden')) return;
+
+      if (el instanceof SVGGeometryElement) {
+        checkSvgShape(el);
+        return;
+      }
+
+      if (!isVisible(el)) return;
+
+      if (hasText(el)) {
+        checkText(el);
+      } else if (isIcon(el)) {
+        checkIcon(el);
+      }
+      checkComponentBoundary(el);
+      checkProgressBar(el);
     }
 
     function checkTree(root) {
@@ -140,7 +335,7 @@ class ActiveSupport::TestCase
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['style', 'class', 'hidden', 'aria-hidden']
+        attributeFilter: ['style', 'class', 'hidden', 'aria-hidden', 'disabled', 'aria-disabled']
       });
 
       // Scan whatever's already on the page if first run

@@ -224,6 +224,10 @@ small.form-text {
   color: #6a6a6a;
 }
 
+.uppy-Dashboard-poweredByIcon {
+  stroke: #6a6a6a;
+}
+
 .text-danger {
   color: rgb(216 49 65) !important
 }
@@ -236,6 +240,10 @@ small.form-text {
  
 .uppy-StatusBar.is-waiting .uppy-StatusBar-actionBtn--upload {
   background-color: rgb(66, 130, 66);
+}
+
+.uppy-StatusBar.is-complete .uppy-StatusBar-statusIndicator {
+  color: rgb(66, 130, 66);
 }
 
 .uppy-StatusBar.is-waiting .uppy-StatusBar-actionBtn--upload-danger {
