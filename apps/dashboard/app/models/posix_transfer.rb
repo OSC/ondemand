@@ -56,8 +56,8 @@ class PosixTransfer < Transfer
       @steps = files.count
     elsif copy?
       @steps = files.keys.map do |source|
-        path = Pathname.new(source)
-        !path.symlink? && path.directory? ? Dir["#{source}/**/*"].length : 1
+        path = copy_source(source)
+        !path.symlink? && path.directory? ? Dir["#{path}/**/*"].length : 1
       end.sum
     elsif remove?
       @steps = names.size
@@ -155,7 +155,7 @@ class PosixTransfer < Transfer
     files.each do |cp_info|
       break if cancellation_requested?
 
-      src = Pathname.new(cp_info[0])
+      src = copy_source(cp_info[0])
       dest = Pathname.new(cp_info[1])
 
       validate_copy_destination(src, dest)
@@ -262,12 +262,18 @@ class PosixTransfer < Transfer
     end
   end
 
+  # A trailing slash makes lstat follow a directory link. Preserve '..'
+  # across symlinked ancestors and leave the filesystem root intact.
+  def copy_source(path)
+    Pathname.new(path.to_s.sub(%r{([^/])/+\z}, '\1'))
+  end
+
   def validate_single_copy_destination
     # A batch can still copy its valid entries. The job checks those individually.
     return if files.size != 1 || errors.any?
 
-    src, dest = files.first.map { |path| Pathname.new(path) }
-    validate_copy_destination(src, dest, scan_descendants: false)
+    src, dest = files.first
+    validate_copy_destination(copy_source(src), Pathname.new(dest), scan_descendants: false)
   rescue ArgumentError, SystemCallError => e
     errors.add(:files, e.message)
   end

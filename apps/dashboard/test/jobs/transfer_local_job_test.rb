@@ -260,6 +260,27 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
+  test 'a directory symlink with trailing slashes still copies as a single link' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      target = root.join('target').tap(&:mkpath)
+      target.join('first').write('data')
+      target.join('second').write('more')
+      link = root.join('alias')
+      link.make_symlink(target)
+      destination = target.join('copy')
+      transfer = PosixTransfer.build(action: 'cp', files: { "#{link}//" => destination.to_s })
+
+      assert transfer.valid?, transfer.errors.full_messages.inspect
+      assert_equal 1, transfer.steps
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_predicate destination, :symlink?
+      assert_equal target, destination.readlink
+    end
+  end
+
   test 'copy of a directory symlink into its target copies just the link' do
     Dir.mktmpdir do |dir|
       root = Pathname.new(dir)
