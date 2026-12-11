@@ -611,7 +611,6 @@ class FileOps {
       }
   
       if(action == 'mv' || action == 'cp') {
-        this.reloadTable();
         this.clearClipboard();
         this.updateClipboard();
       }
