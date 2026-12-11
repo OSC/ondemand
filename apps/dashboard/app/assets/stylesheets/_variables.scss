@@ -77,5 +77,7 @@ $body-color-dark: #e8e8e8;
 $body-secondary-bg-dark: #2a2a2a;
 $body-tertiary-bg-dark: #383838;
 $border-color-dark: #555;
+// form field borders need 3:1 contrast with the dark backgrounds, #555 is too low
+$input-border-color-dark: #8a8a8a;
 $link-color-dark: #7eb8f0;
 $link-hover-color-dark: #a8d4ff;

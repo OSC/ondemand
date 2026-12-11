@@ -273,13 +273,14 @@
   .form-check-input[type="checkbox"]:not(:checked),
   input[type="checkbox"]:not(.form-check-input):not(:checked) {
     background-color: var(--bs-body-bg);
+    border-color: $input-border-color-dark;
   }
 
   // Radios: Bootstrap forms, batch connect, etc.
   .form-check-input[type="radio"],
   input[type="radio"]:not(.form-check-input) {
     background-color: var(--bs-body-bg);
-    border-color: var(--bs-border-color);
+    border-color: $input-border-color-dark;
 
     &:focus {
       border-color: var(--bs-link-color);
@@ -303,7 +304,7 @@
     -webkit-appearance: none;
     width: 1em;
     height: 1em;
-    border: 1px solid var(--bs-border-color);
+    border: 1px solid $input-border-color-dark;
     border-radius: 50%;
   }
 
@@ -311,7 +312,7 @@
   select.form-control {
     background-color: var(--bs-body-bg);
     color: var(--bs-body-color);
-    border-color: var(--bs-border-color);
+    border-color: $input-border-color-dark;
 
     &:focus {
       background-color: var(--bs-body-bg);
@@ -324,7 +325,7 @@
   .form-control {
     background-color: var(--bs-body-bg);
     color: var(--bs-body-color);
-    border-color: var(--bs-border-color);
+    border-color: $input-border-color-dark;
 
     &:focus {
       background-color: var(--bs-body-bg);
@@ -590,9 +591,10 @@ $ood-toggle-pad: 0.1875rem;
   display: none;
 }
 
+// dark amber, a bright gold moon is under 3:1 on the light thumb
 .ood-theme-toggle--dark .ood-theme-toggle__icon--moon {
   display: block;
-  color: #f0c040;
+  color: #7a5a00;
 }
 
 .navbar-dark .ood-theme-toggle:not(.ood-theme-toggle--dark) .ood-theme-toggle__track {
