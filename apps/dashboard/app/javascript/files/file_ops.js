@@ -127,7 +127,7 @@ jQuery(function() {
     let table = $(CONTENTID).DataTable();
     let rowId = e.currentTarget.dataset.rowIndex;
     let row = table.row(rowId).data();
-    let fileName = $($.parseHTML(row.name)).text();
+    const fileName = row.name;
 
     const eventData = {
         file: fileName,
@@ -141,7 +141,7 @@ jQuery(function() {
     let table = $(CONTENTID).DataTable();
     let rowId = e.currentTarget.dataset.rowIndex;
     let row = table.row(rowId).data();
-    let fileName = $($.parseHTML(row.name)).text();
+    const fileName = row.name;
 
     const eventData = {
         files: [fileName]
@@ -155,7 +155,7 @@ jQuery(function() {
     let table = $(CONTENTID).DataTable();
     let rowId = e.currentTarget.dataset.rowIndex;
     let row = table.row(rowId).data();
-    let fileName = $($.parseHTML(row.name)).text();
+    const fileName = row.name;
 
     const eventData = {
       file: fileName
@@ -447,8 +447,7 @@ class FileOps {
   }
 
   downloadDirectory(file) {
-    let filename = $($.parseHTML(file.name)).text(),
-        canDownloadReq = `${history.state.currentDirectoryUrl}/${encodeURIComponent(filename)}?can_download=${Date.now().toString()}`
+    const canDownloadReq = `${history.state.currentDirectoryUrl}/${encodeURIComponent(file.name)}?can_download=${Date.now().toString()}`;
 
     this.showSwalLoading('preparing to download directory: ' + file.name);
   
@@ -480,8 +479,7 @@ class FileOps {
     // creating the temporary iframe is exactly what the CloudCmd does
     // so this just repeats the status quo
   
-    let filename = $($.parseHTML(file.name)).text(),
-        baseUrl = `${history.state.currentDirectoryUrl}/${encodeURIComponent(filename)}`,
+    let baseUrl = `${history.state.currentDirectoryUrl}/${encodeURIComponent(file.name)}`,
         downloadUrl = `${baseUrl}?download=${Date.now().toString()}`,
         iframe = document.createElement('iframe'),
         TIME = 30 * 1000;

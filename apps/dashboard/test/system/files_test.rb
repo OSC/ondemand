@@ -661,25 +661,26 @@ class FilesTest < ApplicationSystemTestCase
     end
   end
 
-  test 'deleting a dangling symlink through its Files row' do
+  test 'deleting a dangling symlink uses the literal name from its Files row' do
     Dir.mktmpdir do |dir|
-      link = Pathname.new(dir).join('broken-link')
+      name = 'broken &amp; link'
+      link = Pathname.new(dir).join(name)
       link.make_symlink('missing')
-      file = link.dirname.join('keep.txt')
+      file = link.dirname.join('broken & link')
       file.write('keep')
 
       visit files_url(dir)
-      row = find('tbody span.name', exact_text: 'broken-link').ancestor('tr')
+      row = find('tbody span.name', exact_text: name).ancestor('tr')
       assert_selector('tbody [title="Broken symbolic link"]')
       assert row.has_selector?('input.file-select:disabled')
       find('#select_all').click
-      assert_no_selector('tbody tr.selected .name', exact_text: 'broken-link')
+      assert_no_selector('tbody tr.selected .name', exact_text: name)
 
       row.find('button.actions-btn').click
       assert row.has_selector?('.dropdown-item', count: 1)
-      accept_alert { row.find('.delete-file').click }
+      accept_confirm("Are you sure you want to delete the files: #{name}") { row.find('.delete-file').click }
 
-      assert_no_selector('tbody .name', exact_text: 'broken-link')
+      assert_no_selector('tbody .name', exact_text: name)
       refute_predicate link, :symlink?
       assert_equal 'keep', file.read
     end
