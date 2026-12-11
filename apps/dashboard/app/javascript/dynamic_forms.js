@@ -34,6 +34,11 @@ const helpLookup = {};
 // Note that values can have special characters so you must access with [] operator
 const aliasLookup = {};
 
+// the value of the option that was selected when every option of a select got
+// hidden, so it can be selected again once it's shown. It's a hash of the form
+// {targetId: value}
+const hiddenSelectedLookup = {};
+
 // the regular expression for mountain casing
 const mcRex = /[-_]([a-z])|([_-][0-9])|([\/])/g;
 
@@ -1035,6 +1040,12 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
       newSelectedOption = options.find(ele => ele.style.display === '' && ele.textContent === hideSelectedLabel);
     }
 
+    // nothing is selected because every option was hidden, so select the option
+    // that was selected then if it's visible again
+    if (newSelectedOption === undefined && noneSelected && targetId in hiddenSelectedLookup) {
+      newSelectedOption = options.find(ele => ele.style.display === '' && ele.value === hiddenSelectedLookup[targetId]);
+    }
+
     // no duplicates are visible, so just pick the first visible option
     if (newSelectedOption === undefined) {
       others = document.querySelectorAll(`#${targetId} option`);
@@ -1047,6 +1058,13 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
 
     if (newSelectedOption !== undefined) {
       newSelectedOption.selected = true;
+    } else if (hideSelectedValue !== undefined) {
+      // nothing visible can replace what was selected, so remember it for
+      // when options are shown again and clear the selection. Otherwise the
+      // browser keeps the hidden option selected, because it selects the first
+      // enabled option when one is deselected, and this one wasn't disabled yet.
+      hiddenSelectedLookup[targetId] = hideSelectedValue;
+      target.selectedIndex = -1;
     }
     
     // now that we're done, propagate this change to data-set or data-hide handlers.
@@ -1055,6 +1073,12 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
     if(hideSelectedValue !== undefined || newSelectedOption !== undefined) {
       target.dispatchEvent((new Event('change', { bubbles: true })));
     }
+  }
+
+  // a visible option is selected, so there's nothing left to restore
+  const selectedOption = target.options[target.selectedIndex];
+  if (selectedOption !== undefined && !selectedOption.disabled) {
+    delete hiddenSelectedLookup[targetId];
   }
 }
 
