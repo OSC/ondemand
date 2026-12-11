@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'shellwords'
+require 'digest'
 require 'watir'
 
 def new_browser
@@ -162,6 +164,25 @@ def bootstrap_repos
   install_packages(repos) unless repos.empty?
 end
 
+# Resolve exactly one locally built OnDemand Debian package.
+def built_ondemand_deb
+  pattern = File.join(proj_root, "dist/#{dist}-#{arch}/ondemand_*.deb")
+  packages = Dir.glob(pattern)
+  raise "Expected one local OnDemand package at #{pattern}, found #{packages.length}" unless packages.one?
+
+  packages.first
+end
+
+# Verify transfer integrity and force installation of the exact artifact.
+def install_local_ondemand_deb
+  built_package = built_ondemand_deb
+  escaped_package = Shellwords.escape(File.join('/repo', File.basename(built_package)))
+  checksum = Digest::SHA256.file(built_package).hexdigest
+  on hosts, "test \"$(sha256sum #{escaped_package} | cut -d ' ' -f 1)\" = #{checksum}"
+  on hosts, "#{packager} install -y --reinstall #{escaped_package} ondemand-dex"
+  on hosts, "test \"$(dpkg-query -W -f='${Version}' ondemand)\" = \"$(dpkg-deb -f #{escaped_package} Version)\""
+end
+
 def ondemand_repo
   on hosts, 'mkdir -p /repo'
   if ['redhat', 'amazon'].include?(host_inventory['platform'])
@@ -178,6 +199,7 @@ def ondemand_repo
     copy_files_to_dir(File.join(proj_root, "dist/#{dist}-#{arch}/*.rpm"), '/repo')
     on hosts, 'createrepo /repo'
   elsif apt?
+    built_ondemand_deb
     install_packages(['dpkg-dev'])
     copy_files_to_dir(File.join(proj_root, "dist/#{dist}-#{arch}/*.deb"), '/repo')
     on hosts, 'cd /repo ; dpkg-scanpackages .  | gzip -9c > Packages.gz'
@@ -223,7 +245,7 @@ def install_ondemand
     EOS
     create_remote_file(hosts, '/etc/apt/auth.conf.d/ondemand-web.conf', auth)
     on hosts, 'apt-get update'
-    install_packages(['ondemand', 'ondemand-dex'])
+    install_local_ondemand_deb
   end
   if host_inventory['platform'] == 'amazon'
     on hosts, 'alternatives --install /usr/bin/node node /usr/bin/node-22 1'
