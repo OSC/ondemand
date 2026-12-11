@@ -411,6 +411,42 @@ class FilesTest < ApplicationSystemTestCase
     Transfer.transfers.clear
   end
 
+  %i[test inline].each do |adapter|
+    test "a mixed copy shows both the error and the copied sibling with the #{adapter} adapter" do
+      original = TransferLocalJob.queue_adapter
+      TransferLocalJob.queue_adapter = adapter
+
+      Dir.mktmpdir do |dir|
+        root = Pathname.new(dir)
+        destination = root.join('folder').tap(&:mkpath)
+        root.join('sibling.txt').write('data')
+
+        visit files_url(dir)
+        assert_selector 'tbody a.name', exact_text: 'sibling.txt'
+        find('#select_all').click
+        assert_selector 'tbody .selected', count: 2
+        find('#copy-move-btn').click
+        visit files_url(destination.to_s)
+        find('#clipboard-copy-to-dir').click
+
+        if adapter == :test
+          assert_selector '.transfers-status .cancel-transfer'
+          assert_no_selector '#tloading_spinner', visible: true
+          assert_no_selector 'tbody a.name', exact_text: 'sibling.txt'
+          TransferLocalJob.perform_now(Transfer.transfers.last)
+        end
+
+        assert_selector '.transfers-status [role="alert"]', text: 'An error occurred'
+        assert_selector 'tbody a.name', exact_text: 'sibling.txt'
+        assert_equal 'data', destination.join('sibling.txt').read
+        refute_predicate destination.join('folder'), :exist?
+      end
+    ensure
+      TransferLocalJob.queue_adapter = original
+      Transfer.transfers.clear
+    end
+  end
+
   test 'copying directory contents with select all' do
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(["#{dir}/src/app", "#{dir}/dest"])

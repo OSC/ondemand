@@ -520,13 +520,20 @@ class FileOps {
     return basicOpts;
   }
   
-  dataFromJsonResponse(response) {
+  dataFromJsonResponse(response, { transfer = false } = {}) {
     return new Promise((resolve, reject) => {
         const isJSON = response.headers.get('content-type')?.includes('application/json');
         Promise.resolve(response)
             .then(response => isJSON ? Promise.resolve(response) : Promise.reject(new Error(response.statusText)))
             .then(response => response.json())
-            .then(data => data.error_message ? Promise.reject(new Error(data.error_message)) : resolve(data))
+            .then(data => {
+              // A queued batch can report an item error while other items are succeeding.
+              if (data.error_message && !(transfer && data.id)) {
+                reject(new Error(data.error_message));
+              } else {
+                resolve(data);
+              }
+            })
             .catch((e) => reject(e))
     });
   }
@@ -599,31 +606,21 @@ class FileOps {
       }),
       headers: { 'X-CSRF-Token': csrfToken() }
     })
-    .then(response => this.dataFromJsonResponse(response))
-    .then((data) => {
-  
-      if(! data.completed){
-        // was async, gotta report on progress and start polling
+    .then(response => this.dataFromJsonResponse(response, { transfer: true }))
+    .then(data => {
+      if (!data.completed) {
         this.reportTransfer(data);
+      } else if (data.error_message) {
         this.findAndUpdateTransferStatus(data);
-      } else {
-        // if(data.target_dir == history.state.currentDirectory){
-        // }
-        // this.findAndUpdateTransferStatus(data);
       }
-  
-      if(action == 'mv' || action == 'cp') {
-        this.reloadTable();
+
+      if (action == 'mv' || action == 'cp') {
         this.clearClipboard();
         this.updateClipboard();
       }
-
-      this.fadeOutTransferStatus(data);
       this.doneLoading();
       this.reloadTable();
-
     })
-    .then(() => this.doneLoading())
     .catch(e => {
       this.doneLoading();
       OODAlertError(`Error occurred when attempting to ${summary}: ${e.message}`);
@@ -669,7 +666,7 @@ class FileOps {
             <button class="btn btn-outline-dark btn-sm ms-3 collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#${data.id}-error-report" aria-expanded="false" aria-controls="${data.id}-error-report">See details</button>
             <div id="${data.id}-error-report" class="collapse">
               <div class="mt-3 card">
-                <pre class="card-body text-prewrap text-break">${data.error_message}</pre>
+                <pre class="card-body text-prewrap text-break">${_.escape(data.error_message)}</pre>
               </div>
              </div>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -705,8 +702,7 @@ class FileOps {
       that.findAndUpdateTransferStatus(newdata);
 
       if(newdata.completed) {
-        if ((!newdata.error_message || newdata.cancellation_requested) &&
-            newdata.target_dir == history.state.currentDirectory) {
+        if (newdata.target_dir == history.state.currentDirectory) {
           that.reloadTable();
         }
         if(! newdata.error_message) {
