@@ -29,6 +29,63 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
+  test 'two accepted copies cannot overwrite the same destination file' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      destination = root.join('copy')
+      transfers = %w[first second].map do |name|
+        source = root.join(name).tap { |path| path.write(name) }
+        PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+      end
+
+      transfers.each { |transfer| assert transfer.valid? }
+      transfers.each(&:perform)
+
+      assert transfers.first.success?
+      refute transfers.last.success?
+      assert_match(/File exists/, transfers.last.errors.full_messages.first)
+      assert_equal 'first', destination.read
+    end
+  end
+
+  test 'a directory copy cannot merge into a destination created by another copy' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      destination = root.join('copy')
+      transfers = %w[first second].map do |name|
+        source = root.join(name).tap(&:mkpath)
+        source.join(name).write(name)
+        PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+      end
+
+      transfers.each { |transfer| assert transfer.valid? }
+      transfers.each(&:perform)
+
+      assert transfers.first.success?
+      refute transfers.last.success?
+      assert_match(/File exists/, transfers.last.errors.full_messages.first)
+      assert_equal ['first'], Dir.children(destination)
+    end
+  end
+
+  test 'an accepted file copy cannot replace a dangling symlink created before it runs' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('file').tap { |path| path.write('data') }
+      destination = root.join('copy')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+
+      assert transfer.valid?
+      destination.make_symlink('missing')
+      transfer.perform
+
+      refute transfer.success?
+      assert_match(/File exists/, transfer.errors.full_messages.first)
+      assert_equal Pathname.new('missing'), destination.readlink
+      refute_predicate root.join('missing'), :exist?
+    end
+  end
+
   test 'directory copy preserves descendant names even when the source path repeats' do
     Dir.mktmpdir do |dir|
       root = Pathname.new(dir)

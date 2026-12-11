@@ -131,6 +131,7 @@ class PosixTransfer < Transfer
       dest = Pathname.new(cp_info[1])
 
       validate_copy_destination(src, dest)
+      reserve_copy_directory(src, dest)
       cp_r(src, dest)
     rescue => e
       Rails.logger.warn("error encountered during copy: #{e}")
@@ -159,18 +160,9 @@ class PosixTransfer < Transfer
     end
 
     if src.symlink?
-
-      # you're symlinking a directory, but the name of the link can differ
-      # from the actual directory, so we have to ensure that the name
-      # of the new link we're making is the same name as the original
-      dest = dest.join(src.basename) if dest.directory?
-      FileUtils.symlink(src.readlink, dest)
+      File.symlink(src.readlink, dest)
     else
-      # have to get the real path, validate and copy _it_
-      # in case it's under a symlink outside of the allowlist.
-      real_src = src.realpath
-      AllowlistPolicy.default.validate!(real_src.to_s)
-      FileUtils.cp(real_src, dest)
+      copy_regular_file(src, dest)
     end
 
     inc_cp_percent
@@ -195,6 +187,24 @@ class PosixTransfer < Transfer
   end
 
   private
+
+  def reserve_copy_directory(src, dest)
+    return if src.symlink? || !src.directory?
+
+    FileUtils.mkdir_p(dest.dirname)
+    Dir.mkdir(dest)
+  end
+
+  def copy_regular_file(src, dest)
+    real_src = src.realpath
+    AllowlistPolicy.default.validate!(real_src.to_s)
+    File.open(real_src, 'rb') do |input|
+      flags = File::WRONLY | File::CREAT | File::EXCL
+      File.open(dest, flags, input.stat.mode) do |output|
+        IO.copy_stream(input, output)
+      end
+    end
+  end
 
   def validate_single_copy_destination
     # A batch can still copy its valid entries. The job checks those individually.
