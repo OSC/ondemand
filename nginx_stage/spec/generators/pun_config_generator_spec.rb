@@ -40,7 +40,7 @@ describe NginxStage::PunConfigGenerator do
       allow(File).to receive(:open)
         .with(lock_path, File::RDWR | File::CREAT, 0644)
         .and_yield(lock)
-      expect(lock).to receive(:flock).with(File::LOCK_EX)
+      expect(lock).to receive(:flock).with(File::LOCK_EX).and_return(0)
       allow(generator).to receive(:pun_running?).and_return(true)
 
       expect { generator.invoke }.to raise_error(NginxStage::Error, 'Startup blocked because a PUN is already running')
