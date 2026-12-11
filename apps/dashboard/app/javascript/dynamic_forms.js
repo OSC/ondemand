@@ -941,6 +941,12 @@ function sharedOptionForFromToken(str, optionForType) {
 }
 
 function sharedToggleOptionsFor(_event, targetId, optionForType) {
+  const target = document.getElementById(targetId);
+  // a single select has nothing selected when all of its options were hidden
+  // before, so it needs an option chosen too once some are visible again.
+  // This is checked before showing any options, because Chrome selects the
+  // first enabled option by itself when an option is enabled again.
+  const noneSelected = !target.multiple && target.selectedIndex === -1;
   const options = [...document.querySelectorAll(`#${targetId} option`)];
   let hideSelectedValue = undefined;
   let hideSelectedLabel = undefined;
@@ -1008,11 +1014,6 @@ function sharedToggleOptionsFor(_event, targetId, optionForType) {
       option.disabled = false;
     }
   });
-
-  const target = document.getElementById(targetId);
-  // a single select has nothing selected when all of its options were hidden
-  // before, so it needs an option chosen too once some are visible again.
-  const noneSelected = !target.multiple && target.selectedIndex === -1;
 
   // now that we've hidden/shown everything, let's choose what should now
   // be the current selected value.
