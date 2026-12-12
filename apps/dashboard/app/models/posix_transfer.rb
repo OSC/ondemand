@@ -159,12 +159,9 @@ class PosixTransfer < Transfer
     if src.file? || src.symlink?
       cp_single(src, new_dest)
     elsif src.directory?
-      if src.empty?
-        # TODO: probably need to preserve permissions here.
-        FileUtils.mkdir_p(new_dest)
-      else
-        src.each_child { |child| cp_r(child, dest, original_src) }
-      end
+      empty = src.empty?
+      FileUtils.mkdir_p(new_dest)
+      src.each_child { |child| cp_r(child, dest, original_src) } unless empty
       inc_cp_percent
     end
   end

@@ -161,6 +161,23 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
+  test 'copy preserves nested directories that contain only skipped entries' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source')
+      fifo_parent = source.join('nested', 'special').tap(&:mkpath)
+      File.mkfifo(fifo_parent.join('pipe'))
+      destination = root.join('destination')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_predicate destination.join('nested', 'special'), :directory?
+      assert_empty destination.join('nested', 'special').children
+    end
+  end
+
   # lots of things are covered in test/system/files_test.rb
   # As system tests, they rely on the UI which doesn't show things
   # outside the allowlist. So these tests are here just in case someone
