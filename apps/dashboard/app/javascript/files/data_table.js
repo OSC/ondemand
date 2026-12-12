@@ -130,8 +130,7 @@ jQuery(function () {
         if (e.key == "ArrowDown") {
             e.preventDefault();
 
-            // let tr = this.closest('tr').nextSibling;
-            let tr = $(this.closest('tr')).next('tr').get(0);
+            let tr = $(this.closest('tr')).nextAll('tr').has('input[type=checkbox]:enabled').get(0);
             if (tr) {
                 tr.querySelector('input[type=checkbox]').focus();
 
@@ -148,7 +147,7 @@ jQuery(function () {
         else if (e.key == "ArrowUp") {
             e.preventDefault();
 
-            let tr = $(this.closest('tr')).prev('tr').get(0);
+            let tr = $(this.closest('tr')).prevAll('tr').has('input[type=checkbox]:enabled').get(0);
             if (tr) {
                 tr.querySelector('input[type=checkbox]').focus();
 
@@ -208,7 +207,8 @@ class DataTable {
                 toggleable: true,
                 // don't trigger select checkbox column as select
                 // if you need to omit more columns, use a "selectable" class on the columns you want to support selection
-                selector: 'td:not(:first-child)'
+                selector: 'td:not(:first-child)',
+                selectable: row => !row.dangling_symlink
             },
             headerCallback: (thead, _data, _start, _end, _display) => {
                 customizeTableHeaders(thead);
@@ -230,10 +230,21 @@ class DataTable {
                     orderable: false,
                     defaultContent: '<input type="checkbox">',
                     render: (data, type, row, meta) => {
+                        if (row.dangling_symlink) {
+                            return '<input type="checkbox" class="file-select" aria-label="Select row" disabled>';
+                        }
                         return `<input type='checkbox' class='file-select' data-dl-url='${row.download_url}' aria-label="Select row">`;
                     }
                 },
-                { data: 'type', render: (data, type, row, meta) => data == 'd' ? '<span title="directory" class="fa fa-folder" style="color: gold"><span class="sr-only">directory</span></span>' : '<span title="file" class="fa fa-file" style="color: lightgrey"><span class="sr-only">file</span></span>' }, // type
+                {
+                    data: 'type',
+                    render: (data, type, row) => {
+                        if (row.dangling_symlink) {
+                            return '<span title="Broken symbolic link" class="fa fa-unlink"><span class="sr-only">Broken symbolic link</span></span>';
+                        }
+                        return data == 'd' ? '<span title="directory" class="fa fa-folder" style="color: gold"><span class="sr-only">directory</span></span>' : '<span title="file" class="fa fa-file" style="color: lightgrey"><span class="sr-only">file</span></span>';
+                    }
+                },
                 { name: 'name', data: 'name', className: 'text-break', render: (data, type, row, meta) => this.renderNameColumn(data, type, row, meta) }, // name
                 { name: 'actions', orderable: false, searchable: false, data: null, render: (data, type, row, meta) => this.actionsBtnTemplate({ row_index: meta.row, file: row.type != 'd', data: row }) },
                 {
@@ -514,11 +525,13 @@ class DataTable {
         }
 
         // Create Rename option
-        dropdownMenu.appendChild(this.actionsDropdownItem(
-            ['rename-file'],
-            rowIndex,
-            '<i class="fas fa-font" aria-hidden="true"></i> Rename',
-        ));
+        if (!data.dangling_symlink) {
+            dropdownMenu.appendChild(this.actionsDropdownItem(
+                ['rename-file'],
+                rowIndex,
+                '<i class="fas fa-font" aria-hidden="true"></i> Rename',
+            ));
+        }
 
         // Create Download option if it's enabled and the URL exists
         if (downloadEnabled() && data.download_url) {
@@ -540,7 +553,9 @@ class DataTable {
         }
  
         // Add a divider between options
-        dropdownMenu.appendChild(this.actionsDropdownDivider());
+        if (dropdownMenu.children.length > 0) {
+            dropdownMenu.appendChild(this.actionsDropdownDivider());
+        }
 
         // Create the Delete option
         dropdownMenu.appendChild(this.actionsDropdownItem(

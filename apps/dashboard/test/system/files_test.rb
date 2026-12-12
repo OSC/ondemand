@@ -387,6 +387,124 @@ class FilesTest < ApplicationSystemTestCase
     end
   end
 
+  test 'cancel a queued copy from Files' do
+    adapter = TransferLocalJob.queue_adapter
+    TransferLocalJob.queue_adapter = :test
+
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      root.join('source.txt').write('data')
+      destination = root.join('destination').tap(&:mkpath)
+
+      visit files_url(dir)
+      find('tbody a', exact_text: 'source.txt').ancestor('tr').check
+      find('#copy-move-btn').click
+      visit files_url(destination.to_s)
+      find('#clipboard-copy-to-dir').click
+      find('.transfers-status .cancel-transfer').click
+
+      assert_selector '.transfers-status [role="alert"]', text: 'Transfer canceled'
+      refute_predicate destination.join('source.txt'), :exist?
+    end
+  ensure
+    TransferLocalJob.queue_adapter = adapter
+    Transfer.transfers.clear
+  end
+
+  test 'a completed asynchronous move refreshes its source directory' do
+    adapter = TransferLocalJob.queue_adapter
+    TransferLocalJob.queue_adapter = :test
+    PosixTransfer.any_instance.stubs(:synchronous?).returns(false)
+
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap(&:mkdir)
+      destination = root.join('dest').tap(&:mkdir)
+      report = source.join('report.txt').tap { |path| path.write('data') }
+      files = { report.to_s => destination.join('report.txt').to_s }
+
+      visit files_url(source.to_s)
+      assert_selector 'tbody a.name', exact_text: 'report.txt'
+      page.execute_script(<<~JS, files)
+        $('#directory-contents').trigger('moveFile', { files: arguments[0], from_fs: 'fs', to_fs: 'fs' });
+      JS
+      assert_selector '.transfers-status .cancel-transfer'
+      TransferLocalJob.perform_now(Transfer.transfers.last)
+
+      assert_selector '.transfers-status', text: '100% move files'
+      assert_no_selector 'tbody a.name', exact_text: 'report.txt'
+      assert_equal 'data', destination.join('report.txt').read
+    end
+  ensure
+    TransferLocalJob.queue_adapter = adapter
+    Transfer.transfers.clear
+  end
+
+  test 'a synchronous partial move shows its error and refreshes the destination' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap(&:mkdir)
+      destination = root.join('dest').tap(&:mkdir)
+      blocked = destination.join('blocked').tap(&:mkdir)
+      blocked.chmod(0o555)
+      first = source.join('first').tap { |path| path.write('moved') }
+      second = source.join('second').tap { |path| path.write('stays') }
+      files = {
+        first.to_s => destination.join('first').to_s,
+        second.to_s => blocked.join('second').to_s
+      }
+
+      visit files_url(destination.to_s)
+      assert_no_selector 'tbody a.name', exact_text: 'first'
+      page.execute_script(<<~JS, files)
+        $('#directory-contents').trigger('moveFile', { files: arguments[0], from_fs: 'fs', to_fs: 'fs' });
+      JS
+
+      assert_selector '[role="alert"]', text: 'Permission denied'
+      assert_selector 'tbody a.name', exact_text: 'first'
+      assert_equal 'moved', destination.join('first').read
+      assert_equal 'stays', second.read
+    ensure
+      blocked&.chmod(0o755)
+    end
+  end
+
+  %i[test inline].each do |adapter|
+    test "a mixed copy shows both the error and the copied sibling with the #{adapter} adapter" do
+      original = TransferLocalJob.queue_adapter
+      TransferLocalJob.queue_adapter = adapter
+
+      Dir.mktmpdir do |dir|
+        root = Pathname.new(dir)
+        destination = root.join('folder').tap(&:mkpath)
+        root.join('sibling.txt').write('data')
+
+        visit files_url(dir)
+        assert_selector 'tbody a.name', exact_text: 'sibling.txt'
+        find('#select_all').click
+        assert_selector 'tbody .selected', count: 2
+        find('#copy-move-btn').click
+        visit files_url(destination.to_s)
+        find('#clipboard-copy-to-dir').click
+
+        if adapter == :test
+          assert_selector '.transfers-status .cancel-transfer'
+          assert_no_selector '#tloading_spinner', visible: true
+          assert_no_selector 'tbody a.name', exact_text: 'sibling.txt'
+          TransferLocalJob.perform_now(Transfer.transfers.last)
+        end
+
+        assert_selector '.transfers-status [role="alert"]', text: 'An error occurred'
+        assert_selector 'tbody a.name', exact_text: 'sibling.txt'
+        assert_equal 'data', destination.join('sibling.txt').read
+        refute_predicate destination.join('folder'), :exist?
+      end
+    ensure
+      TransferLocalJob.queue_adapter = original
+      Transfer.transfers.clear
+    end
+  end
+
   test 'copying directory contents with select all' do
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(["#{dir}/src/app", "#{dir}/dest"])
@@ -502,10 +620,12 @@ class FilesTest < ApplicationSystemTestCase
   test 'copying symlinked files outside of allowlist' do
     Dir.mktmpdir do |dir|
       with_modified_env({ OOD_ALLOWLIST_PATH: dir }) do
+        outside_dir = Rails.root.realpath
+        outside_file = outside_dir.join('Gemfile')
         FileUtils.mkdir_p(["#{dir}/src", "#{dir}/dest"])
-        `touch #{dir}/src/real_file`
-        `ln -s /etc/passwd #{dir}/src/link`
-        `cd #{dir}/src; ln -s /var/log linked_dir`
+        FileUtils.touch("#{dir}/src/real_file")
+        File.symlink(outside_file, "#{dir}/src/link")
+        File.symlink(outside_dir, "#{dir}/src/linked_dir")
 
         visit files_url(dir)
         find('a', exact_text: 'src').ancestor('tr').find('input[type="checkbox"]').click
@@ -527,12 +647,12 @@ class FilesTest < ApplicationSystemTestCase
         # the symlink is copied as a symlink as points to the the file outside the allowlist
         sym = Pathname.new("#{dir}/dest/src/link")
         assert(sym.symlink?)
-        assert_equal('/etc/passwd', sym.realpath.to_s)
+        assert_equal(outside_file, sym.realpath)
         assert(Pathname.new("#{dir}/dest/src/real_file").file?)
 
         sym = Pathname.new("#{dir}/dest/src/linked_dir")
         assert(sym.symlink?)
-        assert_equal('/var/log', sym.realpath.to_s)
+        assert_equal(outside_dir, sym.realpath)
       end
     end
   end
@@ -656,6 +776,31 @@ class FilesTest < ApplicationSystemTestCase
       # verify app dir & single_file were actually deleted
       refute(File.exist?(src), Dir.children(dir))
       refute(File.exist?(single_file), Dir.children(dir))
+    end
+  end
+
+  test 'deleting a dangling symlink uses the literal name from its Files row' do
+    Dir.mktmpdir do |dir|
+      name = 'broken &amp; link'
+      link = Pathname.new(dir).join(name)
+      link.make_symlink('missing')
+      file = link.dirname.join('broken & link')
+      file.write('keep')
+
+      visit files_url(dir)
+      row = find('tbody span.name', exact_text: name).ancestor('tr')
+      assert_selector('tbody [title="Broken symbolic link"]')
+      assert row.has_selector?('input.file-select:disabled')
+      find('#select_all').click
+      assert_no_selector('tbody tr.selected .name', exact_text: name)
+
+      row.find('button.actions-btn').click
+      assert row.has_selector?('.dropdown-item', count: 1)
+      accept_confirm("Are you sure you want to delete the files: #{name}") { row.find('.delete-file').click }
+
+      assert_no_selector('tbody .name', exact_text: name)
+      refute_predicate link, :symlink?
+      assert_equal 'keep', file.read
     end
   end
 
