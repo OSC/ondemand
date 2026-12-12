@@ -507,39 +507,6 @@ class TransferLocalJobTest < ActiveJob::TestCase
   end
 
 
-  def worst_case_update_calls(src_paths)
-    # This method computes the maximum number of update calls from the copy
-    # in the next test. There is guaranteed to be a call for each file and
-    # empty directory, but depending on filesystem order the number of mkdir_p
-    # calls can vary. This method assumes that every directory with a file child
-    # gets mkdir_p called on the file child before it gets called on a subdirectory,
-    # giving us an upper bound on how many calls we should expect.
-
-    files = 0
-    empty_dirs = 0
-    dirs_with_direct_children = Set.new
-
-    walk = ->(path) {
-      path = Pathname.new(path)
-      if path.file? || path.symlink?
-        files += 1
-      elsif path.directory?
-        if path.children.empty?
-          empty_dirs += 1
-        else
-          dirs_with_direct_children.add(path) if path.children.any? { |c| c.file? || c.symlink? }
-          path.children.each { |c| walk.call(c) }
-        end
-      end
-    }
-
-    src_paths.each { |sp| walk.call(sp) }
-    files + empty_dirs + dirs_with_direct_children.size
-  end
-
-
-  # FIXME: need to change this interface to something simpler
-  # and then use validations to limit the scope
   test "copy updates progress once per item copied" do
     Dir.mktmpdir do |dir|
       src_paths = Rails.root.join('app').children
@@ -556,9 +523,7 @@ class TransferLocalJobTest < ActiveJob::TestCase
 
       transfer = PosixTransfer.build(action: 'cp', files: input)
       assert_equal(num_paths, transfer.steps)
-      # The difference here depends on the file traversal order, since some mkdir_p 
-      # calls create more paths than others. See worst_case_update_calls for more info
-      transfer.expects(:percent=).times(num_paths..worst_case_update_calls(src_paths))
+      transfer.expects(:percent=).times(num_paths)
 
       transfer.perform
 
@@ -584,6 +549,23 @@ class TransferLocalJobTest < ActiveJob::TestCase
       assert_equal 'more', destination.join('.hidden').read
       refute_empty progress
       assert progress.all? { |value| value.between?(0, 100) }, progress.inspect
+    end
+  end
+
+  test 'copy preserves nested directories that contain only skipped entries' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source')
+      fifo_parent = source.join('nested', 'special').tap(&:mkpath)
+      File.mkfifo(fifo_parent.join('pipe'))
+      destination = root.join('destination')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_predicate destination.join('nested', 'special'), :directory?
+      assert_empty destination.join('nested', 'special').children
     end
   end
 

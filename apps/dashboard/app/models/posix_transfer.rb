@@ -191,15 +191,18 @@ class PosixTransfer < Transfer
     stat = src.lstat
     if stat.symlink? || stat.file?
       cp_single(src, dest)
-    elsif stat.directory? && src.empty?
-      inc_cp_percent
-      # TODO: probably need to preserve permissions here.
-      FileUtils.mkdir_p(dest)
-    elsif stat.directory? && !src.empty?
-      src.each_child do |child|
-        break if stop_for_cancellation?
+    elsif stat.directory?
+      empty = src.empty?
+      if empty || !dest.directory?
+        FileUtils.mkdir_p(dest)
+        inc_cp_percent
+      end
+      unless empty
+        src.each_child do |child|
+          break if stop_for_cancellation?
 
-        cp_r(child, dest.join(child.basename))
+          cp_r(child, dest.join(child.basename))
+        end
       end
     end
   end
