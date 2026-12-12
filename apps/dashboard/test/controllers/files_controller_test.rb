@@ -48,6 +48,24 @@ class FilesControllerTest < ActionController::TestCase
     end
   end
 
+  test 'a symlink target disappearing during a listing leaves its siblings visible' do
+    Dir.mktmpdir do |dir|
+      target = File.join(dir, 'target')
+      link = File.join(dir, 'link')
+      File.write(target, 'data')
+      File.write(File.join(dir, 'visible'), 'keep')
+      File.symlink('target', link)
+      PosixFile.any_instance.stubs(:realpath).raises(Errno::ENOENT, link)
+
+      get :fs, params: { fs: 'fs', filepath: dir }, format: :json
+
+      assert_response :success
+      data = JSON.parse(response.body)
+      refute data.key?('error_message')
+      assert_equal %w[target visible], data.fetch('files').pluck('name')
+    end
+  end
+
   test 'empty path is parsed' do
     @controller.send(:parse_path, '', 'fs')
     path = @controller.instance_variable_get(:@path)

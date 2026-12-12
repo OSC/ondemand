@@ -252,6 +252,9 @@ class PosixFile
     return unless dangling_symlink? && valid_encoding? && dangling_symlink_allowed?
 
     to_h.merge(dangling_symlink: true, directory: false, downloadable: false)
+  rescue Errno::ENOENT, Errno::ENOTDIR
+    # An entry or its target can disappear after the existence check.
+    nil
   end
 
   private
