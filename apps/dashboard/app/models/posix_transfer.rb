@@ -217,7 +217,7 @@ class PosixTransfer < Transfer
   # for how many steps it's taken. We should find a way to refactor this.
   def inc_cp_percent
     @current_cp_step += 1
-    update_percent(@current_cp_step)
+    update_percent([@current_cp_step, steps].min)
   end
 
   def mv

@@ -567,6 +567,26 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
+  test 'copy progress stays within 100 percent when the count omits hidden files' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap(&:mkdir)
+      destination = root.join('copy')
+      source.join('visible').write('data')
+      source.join('.hidden').write('more')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+      progress = []
+      transfer.define_singleton_method(:percent=) { |value| progress << value }
+
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_equal 'more', destination.join('.hidden').read
+      refute_empty progress
+      assert progress.all? { |value| value.between?(0, 100) }, progress.inspect
+    end
+  end
+
   # lots of things are covered in test/system/files_test.rb
   # As system tests, they rely on the UI which doesn't show things
   # outside the allowlist. So these tests are here just in case someone
