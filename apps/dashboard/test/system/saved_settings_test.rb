@@ -194,7 +194,7 @@ class SavedSettingsTest < ApplicationSystemTestCase
 
         fill_in(bc_ele_id('bc_account'), with: '')
         fill_in(bc_ele_id('bc_account'), with: 'def456')
-        click_button('Save settings and close')
+        find('#batch_connect_session_save_template_submit').click
         sleep 1
 
         assert_equal(batch_connect_setting_path('sys/bc_paraview', name), current_path)
