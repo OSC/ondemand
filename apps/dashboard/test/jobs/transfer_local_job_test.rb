@@ -143,6 +143,24 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
+  test 'additional files after the initial count cannot push progress above 100 percent' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('src').tap(&:mkdir)
+      dest = root.join('dest')
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+      assert_equal 1, transfer.steps
+      src.join('.added').write('data')
+      seen = []
+      transfer.define_singleton_method(:percent=) { |value| seen << value }
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_equal 'data', dest.join('.added').read
+      assert_equal [100, 100], seen
+    end
+  end
+
   # lots of things are covered in test/system/files_test.rb
   # As system tests, they rely on the UI which doesn't show things
   # outside the allowlist. So these tests are here just in case someone
