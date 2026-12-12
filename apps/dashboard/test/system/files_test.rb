@@ -411,6 +411,35 @@ class FilesTest < ApplicationSystemTestCase
     Transfer.transfers.clear
   end
 
+  test 'a completed asynchronous move refreshes its source directory' do
+    adapter = TransferLocalJob.queue_adapter
+    TransferLocalJob.queue_adapter = :test
+    PosixTransfer.any_instance.stubs(:synchronous?).returns(false)
+
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap(&:mkdir)
+      destination = root.join('dest').tap(&:mkdir)
+      report = source.join('report.txt').tap { |path| path.write('data') }
+      files = { report.to_s => destination.join('report.txt').to_s }
+
+      visit files_url(source.to_s)
+      assert_selector 'tbody a.name', exact_text: 'report.txt'
+      page.execute_script(<<~JS, files)
+        $('#directory-contents').trigger('moveFile', { files: arguments[0], from_fs: 'fs', to_fs: 'fs' });
+      JS
+      assert_selector '.transfers-status .cancel-transfer'
+      TransferLocalJob.perform_now(Transfer.transfers.last)
+
+      assert_selector '.transfers-status', text: '100% move files'
+      assert_no_selector 'tbody a.name', exact_text: 'report.txt'
+      assert_equal 'data', destination.join('report.txt').read
+    end
+  ensure
+    TransferLocalJob.queue_adapter = adapter
+    Transfer.transfers.clear
+  end
+
   test 'a synchronous partial move shows its error and refreshes the destination' do
     Dir.mktmpdir do |dir|
       root = Pathname.new(dir)

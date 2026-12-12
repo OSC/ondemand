@@ -132,6 +132,17 @@ class PosixTransfer < Transfer
     end
   end
 
+  def affected_dirs
+    paths = if move?
+      files.keys + files.values
+    elsif copy?
+      files.values
+    else
+      files.keys
+    end
+    paths.compact.map { |path| File.dirname(path.to_s) }.uniq
+  end
+
   def synchronous?
     mv_to_same_device?
   end

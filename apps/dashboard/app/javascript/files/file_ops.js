@@ -623,7 +623,7 @@ class FileOps {
         this.updateClipboard();
       }
       this.doneLoading();
-      if (data.completed && data.target_dir === history.state.currentDirectory) {
+      if (data.completed && this.transferAffectsCurrentDirectory(data)) {
         this.reloadTable();
       }
     })
@@ -700,6 +700,14 @@ class FileOps {
     return html;
   };
   
+  transferAffectsCurrentDirectory(data) {
+    const { currentDirectory, currentFilesystem } = history.state;
+    if (data.affected_dirs) {
+      return currentFilesystem === 'fs' && data.affected_dirs.includes(currentDirectory);
+    }
+    return data.target_dir === currentDirectory;
+  }
+
   poll(data) {
 
     let that = this;
@@ -708,7 +716,7 @@ class FileOps {
       that.findAndUpdateTransferStatus(newdata);
 
       if(newdata.completed) {
-        if (newdata.target_dir == history.state.currentDirectory) {
+        if (that.transferAffectsCurrentDirectory(newdata)) {
           that.reloadTable();
         }
         if(! newdata.error_message) {
