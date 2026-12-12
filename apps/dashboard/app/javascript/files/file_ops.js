@@ -528,7 +528,7 @@ class FileOps {
             .then(response => response.json())
             .then(data => {
               // A queued batch can report an item error while other items are succeeding.
-              if (data.error_message && !(transfer && data.id)) {
+              if (data.error_message && !(transfer && typeof data.completed === 'boolean')) {
                 reject(new Error(data.error_message));
               } else {
                 resolve(data);
@@ -611,7 +611,11 @@ class FileOps {
       if (!data.completed) {
         this.reportTransfer(data);
       } else if (data.error_message) {
-        this.findAndUpdateTransferStatus(data);
+        if (data.id) {
+          this.findAndUpdateTransferStatus(data);
+        } else {
+          OODAlertError(data.error_message);
+        }
       }
 
       if (action == 'mv' || action == 'cp') {
@@ -619,7 +623,9 @@ class FileOps {
         this.updateClipboard();
       }
       this.doneLoading();
-      this.reloadTable();
+      if (data.completed && data.target_dir === history.state.currentDirectory) {
+        this.reloadTable();
+      }
     })
     .catch(e => {
       this.doneLoading();
@@ -662,7 +668,7 @@ class FileOps {
       if (data.error_summary) {
         html += `
           <div id="${data.id}" class="alert alert-danger alert-dismissible fade show" role="alert">
-            <b><i class="fas fa-exclamation-triangle"></i> ${data.error_summary}</b>
+            <b><i class="fas fa-exclamation-triangle"></i> ${_.escape(data.error_summary)}</b>
             <button class="btn btn-outline-dark btn-sm ms-3 collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#${data.id}-error-report" aria-expanded="false" aria-controls="${data.id}-error-report">See details</button>
             <div id="${data.id}-error-report" class="collapse">
               <div class="mt-3 card">
@@ -675,7 +681,7 @@ class FileOps {
       } else {
         html += `
           <span class="text-${data.bootstrap_class}" id="${data.id}">
-            <b><i class="fas ${data.fa_label}"></i> ${data.summary}</b>
+            <b><i class="fas ${data.fa_label}"></i> ${_.escape(data.summary)}</b>
           </span>
         `;
       }
@@ -686,7 +692,7 @@ class FileOps {
         '';
       html += `
         <span class="text-${data.bootstrap_class}" id="${data.id}">
-          <b><i class="fas ${data.fa_label}"></i> ${summary}</b>${cancelButton}
+          <b><i class="fas ${data.fa_label}"></i> ${_.escape(summary)}</b>${cancelButton}
         </span>
       `;
     }

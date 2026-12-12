@@ -411,6 +411,31 @@ class FilesTest < ApplicationSystemTestCase
     Transfer.transfers.clear
   end
 
+  test 'a synchronous partial move shows its error and refreshes the destination' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap(&:mkdir)
+      destination = root.join('dest').tap(&:mkdir)
+      first = source.join('first').tap { |path| path.write('moved') }
+      second = source.join('second').tap { |path| path.write('stays') }
+      files = {
+        first.to_s => destination.join('first').to_s,
+        second.to_s => destination.join('missing', 'second').to_s
+      }
+
+      visit files_url(destination.to_s)
+      assert_no_selector 'tbody a.name', exact_text: 'first'
+      page.execute_script(<<~JS, files)
+        $('#directory-contents').trigger('moveFile', { files: arguments[0], from_fs: 'fs', to_fs: 'fs' });
+      JS
+
+      assert_selector '[role="alert"]', text: 'No such file or directory'
+      assert_selector 'tbody a.name', exact_text: 'first'
+      assert_equal 'moved', destination.join('first').read
+      assert_equal 'stays', second.read
+    end
+  end
+
   %i[test inline].each do |adapter|
     test "a mixed copy shows both the error and the copied sibling with the #{adapter} adapter" do
       original = TransferLocalJob.queue_adapter
