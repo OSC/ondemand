@@ -408,19 +408,299 @@ class FilesTest < ApplicationSystemTestCase
 
       find('li.breadcrumb-item', text: File.basename(dir)).click
       find('a.name', text: 'dest').click
+      assert_current_path(files_path("#{dir}/dest"))
 
       assert_selector '#clipboard li', count: 3
 
       find('#clipboard-copy-to-dir').click
 
-      assert_selector('tbody a', exact_text: 'app')
-      assert_selector('tbody a', exact_text: 'foo.txt')
-      assert_selector('tbody a', exact_text: 'bar.txt')
+      # A directory can appear in the listing before all its files are copied.
+      expected_files = ['app/contents.txt', 'foo.txt', 'bar.txt']
+      Selenium::WebDriver::Wait.new(timeout: MAX_WAIT, message: 'Copied files never appeared in dest').until do
+        expected_files.all? { |file| File.file?(File.join(dir, 'dest', file)) }
+      end
 
-      assert File.file?(File.join(dir, 'dest', 'app', 'contents.txt'))
-      assert File.file?(File.join(dir, 'dest', 'foo.txt'))
-      assert File.file?(File.join(dir, 'dest', 'bar.txt'))
+      assert_selector('tbody a', exact_text: 'app', wait: MAX_WAIT)
+      assert_selector('tbody a', exact_text: 'foo.txt', wait: MAX_WAIT)
+      assert_selector('tbody a', exact_text: 'bar.txt', wait: MAX_WAIT)
     end
+  end
+
+  test 'a refresh during navigation uses the destination without waiting for the older listing' do
+    Dir.mktmpdir do |dir|
+      destination = File.join(dir, 'dest')
+      FileUtils.mkdir_p(destination)
+      FileUtils.touch(File.join(destination, 'copied.txt'))
+
+      visit files_url(dir)
+      find('tbody a', exact_text: 'dest')
+      destination_path = files_path(destination)
+      install_listing_request_gate
+      page.execute_script(<<~JS, destination_path)
+        const listing = $('#directory-contents');
+        listing.trigger('goto', { path: arguments[0] });
+        listing.trigger('reloadTable');
+      JS
+
+      assert_listing_requests([destination_path, destination_path], [true, false])
+      assert_listing_loading
+      settle_listing_request(1, 'forward')
+      assert_current_path(destination_path, wait: MAX_WAIT)
+      assert_selector('tbody a', exact_text: 'copied.txt', wait: MAX_WAIT)
+      assert_listing_idle
+
+      settle_listing_request(0, 'resolveEmpty')
+      assert_current_path(destination_path)
+      assert_selector('tbody a', exact_text: 'copied.txt')
+      assert_listing_idle
+      assert_no_selector '.alert-danger'
+    end
+  end
+
+  test 'only the latest navigation or refresh owns the listing and spinner' do
+    Dir.mktmpdir do |dir|
+      first = File.join(dir, 'first')
+      last = File.join(dir, 'last')
+      FileUtils.mkdir_p([first, last])
+      FileUtils.touch(File.join(first, 'first.txt'))
+      FileUtils.touch(File.join(last, 'last.txt'))
+
+      visit files_url(dir)
+      find('tbody a', exact_text: 'first')
+      history_length = page.evaluate_script('history.length')
+      first_path = files_path(first)
+      last_path = files_path(last)
+      install_listing_request_gate
+      page.execute_script(<<~JS, first_path, last_path)
+        const listing = $('#directory-contents');
+        listing.trigger('goto', { path: arguments[0] });
+        listing.trigger('goto', { path: arguments[1] });
+        listing.trigger('reloadTable');
+        listing.trigger('reloadTable');
+      JS
+
+      assert_listing_requests([first_path, last_path, last_path, last_path], [true, true, true, false])
+      assert_current_path(files_path(dir))
+      assert_listing_loading
+
+      # A late failure must neither report an error nor hide the active spinner.
+      settle_listing_request(0, 'reject')
+      assert_no_selector '.alert-danger'
+      assert_listing_loading
+      assert_current_path(files_path(dir))
+
+      # A late success must not commit navigation or clear the active spinner.
+      settle_listing_request(1, 'resolveEmpty')
+      assert_current_path(files_path(dir))
+      assert_listing_loading
+      assert_equal history_length, page.evaluate_script('history.length')
+
+      settle_listing_request(3, 'forward')
+      assert_current_path(last_path, wait: MAX_WAIT)
+      assert_selector('tbody a', exact_text: 'last.txt', wait: MAX_WAIT)
+      assert_listing_idle
+      assert_equal last, page.evaluate_script('history.state.currentDirectory')
+      assert_equal history_length + 1, page.evaluate_script('history.length')
+
+      # Even after the latest request has finished, obsolete failures are silent.
+      settle_listing_request(2, 'reject')
+      assert_no_selector '.alert-danger'
+      assert_selector('tbody a', exact_text: 'last.txt')
+      assert_current_path(last_path)
+      assert_listing_idle
+    end
+  end
+
+  test 'a failed navigation clears pending state so a refresh uses the committed directory' do
+    Dir.mktmpdir do |dir|
+      destination = File.join(dir, 'dest')
+      FileUtils.mkdir_p(destination)
+      FileUtils.touch(File.join(dir, 'original.txt'))
+
+      visit files_url(dir)
+      find('tbody a', exact_text: 'original.txt')
+      original_path = files_path(dir)
+      destination_path = files_path(destination)
+      history_length = page.evaluate_script('history.length')
+      install_listing_request_gate
+      page.execute_script("$('#directory-contents').trigger('goto', { path: arguments[0] });", destination_path)
+      assert_listing_requests([destination_path], [false])
+      assert_listing_loading
+
+      settle_listing_request(0, 'reject')
+      assert_selector '.alert-danger', text: 'synthetic listing failure', count: 1
+      assert_listing_idle
+      assert_current_path(original_path)
+      assert_equal dir, page.evaluate_script('history.state.currentDirectory')
+      assert_equal history_length, page.evaluate_script('history.length')
+      assert_selector('tbody a', exact_text: 'original.txt')
+
+      FileUtils.touch(File.join(dir, 'new.txt'))
+      page.execute_script("$('#directory-contents').trigger('reloadTable');")
+      assert_listing_requests([destination_path, original_path], [false, false])
+      assert_listing_loading
+      settle_listing_request(1, 'forward')
+      assert_listing_idle
+      assert_current_path(original_path)
+      assert_selector('tbody a', exact_text: 'original.txt')
+      assert_selector('tbody a', exact_text: 'new.txt')
+      assert_equal history_length, page.evaluate_script('history.length')
+      assert_selector '.alert-danger', count: 1
+    end
+  end
+
+  test 'a listing superseded during JSON parsing cannot replace the new directory' do
+    Dir.mktmpdir do |dir|
+      destination = File.join(dir, 'dest')
+      FileUtils.mkdir_p(destination)
+      FileUtils.touch(File.join(destination, 'copied.txt'))
+
+      visit files_url(dir)
+      find('tbody a', exact_text: 'dest')
+      destination_path = files_path(destination)
+      install_listing_request_gate(hold_first_body: true)
+      page.evaluate_async_script(<<~JS, destination_path)
+        $('#directory-contents').trigger('goto', { path: arguments[0] });
+        setTimeout(arguments[arguments.length - 1], 0);
+      JS
+      assert_equal true, page.evaluate_script('window.listingRequests[0].readingBody')
+      assert_listing_requests([destination_path], [false])
+      assert_listing_loading
+
+      page.execute_script("$('#directory-contents').trigger('reloadTable');")
+      assert_listing_requests([destination_path, destination_path], [true, false])
+      settle_listing_request(1, 'forward')
+      assert_current_path(destination_path, wait: MAX_WAIT)
+      assert_selector('tbody a', exact_text: 'copied.txt', wait: MAX_WAIT)
+      assert_listing_idle
+
+      settle_listing_request(0, 'resolveEmpty')
+      assert_current_path(destination_path)
+      assert_selector('tbody a', exact_text: 'copied.txt')
+      assert_listing_idle
+      assert_no_selector '.alert-danger'
+    end
+  end
+
+  test 'browser back and forward supersede pending directory navigation' do
+    Dir.mktmpdir do |dir|
+      first = File.join(dir, 'first')
+      last = File.join(dir, 'last')
+      FileUtils.mkdir_p([first, last])
+      FileUtils.touch(File.join(first, 'first.txt'))
+      FileUtils.touch(File.join(last, 'last.txt'))
+      FileUtils.touch(File.join(dir, 'original.txt'))
+
+      visit files_url(dir)
+      find('tbody a', exact_text: 'first').click
+      first_path = files_path(first)
+      last_path = files_path(last)
+      original_path = files_path(dir)
+      assert_current_path(first_path, wait: MAX_WAIT)
+      assert_selector('tbody a', exact_text: 'first.txt', wait: MAX_WAIT)
+      history_length = page.evaluate_script('history.length')
+      install_listing_request_gate
+      page.execute_script("$('#directory-contents').trigger('goto', { path: arguments[0] });", last_path)
+      assert_listing_requests([last_path], [false])
+
+      page.execute_script('history.back();')
+      wait_for_listing_request_count(2)
+      assert_current_path(original_path)
+      assert_listing_requests([last_path, original_path], [true, false])
+
+      page.execute_script('history.forward();')
+      wait_for_listing_request_count(3)
+      assert_current_path(first_path)
+      assert_listing_requests([last_path, original_path, first_path], [true, true, false])
+
+      settle_listing_request(0, 'resolveEmpty')
+      settle_listing_request(1, 'reject')
+      assert_listing_loading
+      assert_no_selector '.alert-danger'
+      assert_current_path(first_path)
+
+      settle_listing_request(2, 'forward')
+      assert_selector('tbody a', exact_text: 'first.txt', wait: MAX_WAIT)
+      assert_listing_idle
+      assert_current_path(first_path)
+      assert_equal first, page.evaluate_script('history.state.currentDirectory')
+      assert_equal history_length, page.evaluate_script('history.length')
+    end
+  end
+
+  # Gate listing requests in the browser so response ordering is deterministic.
+  # The synthetic promises intentionally ignore AbortSignal: aborting the fetch
+  # must not be the only protection against a late response or rejection.
+  private def install_listing_request_gate(hold_first_body: false)
+    page.execute_script(<<~JS, hold_first_body)
+      const holdFirstBody = arguments[0];
+      const originalFetch = window.fetch;
+      window.listingRequests = [];
+      window.fetch = (url, options) => {
+        if (options?.headers?.Accept !== 'application/json') {
+          return originalFetch(url, options);
+        }
+
+        const parsedUrl = new URL(url, location.href);
+        const request = {
+          path: parsedUrl.pathname + parsedUrl.search,
+          signal: options.signal,
+          readingBody: false
+        };
+        const first = window.listingRequests.length === 0;
+        window.listingRequests.push(request);
+        const emptyListing = {
+          files: [], path: request.path, url: request.path,
+          shell_dropdown_html: '', breadcrumbs_html: ''
+        };
+        const response = (json) => ({ ok: true, headers: new Headers(), json });
+
+        if (holdFirstBody && first) {
+          const body = new Promise(resolve => {
+            request.resolveEmpty = () => resolve(emptyListing);
+          });
+          return Promise.resolve(response(() => {
+            request.readingBody = true;
+            return body;
+          }));
+        }
+
+        return new Promise((resolve, reject) => {
+          request.forward = () => resolve(originalFetch(url, options));
+          request.resolveEmpty = () => resolve(response(async () => emptyListing));
+          request.reject = () => reject(new Error('synthetic listing failure'));
+        });
+      };
+    JS
+  end
+
+  private def assert_listing_requests(paths, aborted)
+    assert_equal paths, page.evaluate_script('window.listingRequests.map(request => request.path)')
+    assert_equal aborted, page.evaluate_script('window.listingRequests.map(request => request.signal?.aborted ?? null)')
+  end
+
+  private def settle_listing_request(index, action)
+    page.evaluate_async_script(<<~JS, index, action)
+      window.listingRequests[arguments[0]][arguments[1]]();
+      // A new task runs after the synthetic response's promise chain drains.
+      setTimeout(arguments[arguments.length - 1], 0);
+    JS
+  end
+
+  private def wait_for_listing_request_count(count)
+    Selenium::WebDriver::Wait.new(timeout: MAX_WAIT, message: "Expected #{count} listing requests").until do
+      page.evaluate_script('window.listingRequests.length') == count
+    end
+  end
+
+  private def assert_listing_loading
+    assert_selector '#tloading_spinner:not(.d-none)', visible: :all
+    assert_selector '#directory-contents.d-none', visible: :all
+  end
+
+  private def assert_listing_idle
+    assert_selector '#tloading_spinner.d-none', visible: :all, wait: MAX_WAIT
+    assert_selector '#directory-contents:not(.d-none)', visible: :all
   end
 
   test 'copying empty directories' do
