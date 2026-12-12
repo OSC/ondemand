@@ -507,28 +507,24 @@ class TransferLocalJobTest < ActiveJob::TestCase
   end
 
 
-  test "copy updates progress once per item copied" do
+  test 'copy advances progress while creating nested directories and files' do
     Dir.mktmpdir do |dir|
-      src_paths = Rails.root.join('app').children
-      destdir = File.join(dir, 'dest').tap { |path| FileUtils.mkpath(path.to_s) }
-      dest_paths = src_paths.map { |path| "#{dir}/dest/#{File.basename(path)}" }
-      input = src_paths.zip(dest_paths).to_h
-
-
-      # this tests the number of calls to update_progress
-      # note: progress.percent is not called because this mocks the method
-      num_paths = src_paths.map do |path|
-        Dir["#{path}/**/*"].length
-      end.sum
-
-      transfer = PosixTransfer.build(action: 'cp', files: input)
-      assert_equal(num_paths, transfer.steps)
-      transfer.expects(:percent=).times(num_paths)
+      root = Pathname.new(dir)
+      source = root.join('source')
+      source.join('nested', 'deep').mkpath
+      source.join('nested', 'deep', 'file').write('data')
+      source.join('empty').mkdir
+      destination = root.join('copy')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+      progress = []
+      transfer.define_singleton_method(:percent=) { |value| progress << value }
 
       transfer.perform
 
-      assert_equal 0, transfer.exit_status, "job exited with error #{transfer.stderr}"
-      assert_equal '', `diff -r #{destdir} #{Rails.root.join('app')}`.strip
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_equal [25, 50, 75, 100], progress
+      assert_equal 'data', destination.join('nested', 'deep', 'file').read
+      assert_predicate destination.join('empty'), :directory?
     end
   end
 

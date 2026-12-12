@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'minitest/mock'
 
 class TransferTest < ActiveSupport::TestCase
   test 'copy command' do
@@ -49,21 +50,25 @@ class TransferTest < ActiveSupport::TestCase
       local_destination = root.join('target')
       local_stat = File.lstat(source)
       mounted_stat = Struct.new(:dev).new(local_stat.dev + 1)
-      File.stubs(:lstat).with(source.to_s).returns(local_stat)
-      File.stubs(:lstat).with(same_mount_source.to_s).returns(mounted_stat)
-      File.stubs(:stat).with(mount.to_s).returns(mounted_stat)
-      File.stubs(:stat).with(root.to_s).returns(local_stat)
+      lstat = File.method(:lstat)
+      stat = File.method(:stat)
+      source_stat = ->(path) { path == same_mount_source.to_s ? mounted_stat : lstat.call(path) }
+      parent_stat = ->(path) { path == mount.to_s ? mounted_stat : stat.call(path) }
 
-      cross_device = PosixTransfer.build(action: 'mv', files: { source.to_s => destination.to_s })
-      same_device = PosixTransfer.build(action: 'mv', files: { same_mount_source.to_s => destination.to_s })
-      mixed = PosixTransfer.build(action: 'mv', files: {
-        source.to_s => local_destination.to_s, same_mount_source.to_s => root.join('other').to_s
-      })
+      File.stub(:lstat, source_stat) do
+        File.stub(:stat, parent_stat) do
+          cross_device = PosixTransfer.build(action: 'mv', files: { source.to_s => destination.to_s })
+          same_device = PosixTransfer.build(action: 'mv', files: { same_mount_source.to_s => destination.to_s })
+          mixed = PosixTransfer.build(action: 'mv', files: {
+            source.to_s => local_destination.to_s, same_mount_source.to_s => root.join('other').to_s
+          })
 
-      refute cross_device.synchronous?
-      assert same_device.synchronous?
-      refute mixed.synchronous?
-      assert_equal 2, mixed.steps
+          refute cross_device.synchronous?
+          assert same_device.synchronous?
+          refute mixed.synchronous?
+          assert_equal 2, mixed.steps
+        end
+      end
     end
   end
 

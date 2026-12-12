@@ -140,7 +140,7 @@ class PosixTransfer < Transfer
     else
       files.keys
     end
-    paths.compact.map { |path| File.dirname(path.to_s) }.uniq
+    paths.compact.map { |path| Pathname.new(path).dirname.cleanpath.to_s }.uniq
   end
 
   def synchronous?
