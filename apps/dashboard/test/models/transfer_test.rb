@@ -39,6 +39,34 @@ class TransferTest < ActiveSupport::TestCase
     assert_equal 1, PosixTransfer.build(action: 'mv', files: { 'config.ru' => 'config.ru.2' }).steps
   end
 
+  test 'move scheduling uses each source entry and exact destination parent' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      mount = root.join('mount').tap(&:mkdir)
+      source = root.join('source').tap { |path| path.write('a') }
+      same_mount_source = mount.join('other').tap { |path| path.write('b') }
+      destination = mount.join('target')
+      local_destination = root.join('target')
+      local_stat = File.lstat(source)
+      mounted_stat = Struct.new(:dev).new(local_stat.dev + 1)
+      File.stubs(:lstat).with(source.to_s).returns(local_stat)
+      File.stubs(:lstat).with(same_mount_source.to_s).returns(mounted_stat)
+      File.stubs(:stat).with(mount.to_s).returns(mounted_stat)
+      File.stubs(:stat).with(root.to_s).returns(local_stat)
+
+      cross_device = PosixTransfer.build(action: 'mv', files: { source.to_s => destination.to_s })
+      same_device = PosixTransfer.build(action: 'mv', files: { same_mount_source.to_s => destination.to_s })
+      mixed = PosixTransfer.build(action: 'mv', files: {
+        source.to_s => local_destination.to_s, same_mount_source.to_s => root.join('other').to_s
+      })
+
+      refute cross_device.synchronous?
+      assert same_device.synchronous?
+      refute mixed.synchronous?
+      assert_equal 2, mixed.steps
+    end
+  end
+
   test 'copying a files is 1:1 files:steps' do
     files = Dir['bin/*'].map { |f| File.basename(f) }
     new_files = files.map { |f| "#{f}.2" }

@@ -416,11 +416,13 @@ class FilesTest < ApplicationSystemTestCase
       root = Pathname.new(dir)
       source = root.join('source').tap(&:mkdir)
       destination = root.join('dest').tap(&:mkdir)
+      blocked = destination.join('blocked').tap(&:mkdir)
+      blocked.chmod(0o555)
       first = source.join('first').tap { |path| path.write('moved') }
       second = source.join('second').tap { |path| path.write('stays') }
       files = {
         first.to_s => destination.join('first').to_s,
-        second.to_s => destination.join('missing', 'second').to_s
+        second.to_s => blocked.join('second').to_s
       }
 
       visit files_url(destination.to_s)
@@ -429,10 +431,12 @@ class FilesTest < ApplicationSystemTestCase
         $('#directory-contents').trigger('moveFile', { files: arguments[0], from_fs: 'fs', to_fs: 'fs' });
       JS
 
-      assert_selector '[role="alert"]', text: 'No such file or directory'
+      assert_selector '[role="alert"]', text: 'Permission denied'
       assert_selector 'tbody a.name', exact_text: 'first'
       assert_equal 'moved', destination.join('first').read
       assert_equal 'stays', second.read
+    ensure
+      blocked&.chmod(0o755)
     end
   end
 

@@ -50,21 +50,14 @@ class PosixTransfer < Transfer
   def steps
     return @steps if @steps
 
-    names = files.keys.map { |f| File.basename(f) }
-
-    # a move to a different device does a cp then mv
-    if action == 'mv' && mv_to_same_device?
-      @steps = files.count
-    elsif copy?
-      @steps = files.keys.map do |source|
+    @steps = if copy?
+      files.keys.sum do |source|
         path = copy_source(source)
         !path.symlink? && path.directory? ? Dir["#{path}/**/*"].length : 1
-      end.sum
-    elsif remove?
-      @steps = names.size
+      end
     else
-      @steps = PosixFile.num_files(from, names)
-      @steps *= 2 if action == 'mv'
+      # Each move or removal advances once per top-level entry.
+      files.size
     end
 
     @steps
@@ -144,7 +137,11 @@ class PosixTransfer < Transfer
   end
 
   def mv_to_same_device?
-    action == "mv" && from && to && PosixFile.stat(from)[:dev] == PosixFile.stat(File.dirname(to))[:dev]
+    move? && files.any? && files.all? do |source, destination|
+      File.lstat(source).dev == File.stat(File.dirname(destination)).dev
+    rescue SystemCallError
+      false
+    end
   end
 
   def rm
