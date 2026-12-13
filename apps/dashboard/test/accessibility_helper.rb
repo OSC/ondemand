@@ -159,12 +159,19 @@ class ActiveSupport::TestCase
 
     function checkIcon(el) {
       const bg = ascendForBackground(el);
-      const fg = blend(window.getComputedStyle(el, '::before').color, bg);
-      if (!fg || !bg) return;
+      if (!bg) return;
 
-      const ratio = getContrastRatio(fg, bg);
-      if (ratio < NON_TEXT_RATIO) {
-        reportViolation(el, `icon: ${el.className}`, fg, bg, ratio, NON_TEXT_RATIO);
+      // either the glyph color or its outline (-webkit-text-stroke) can give the contrast
+      const glyph = window.getComputedStyle(el, '::before');
+      const indicators = [blend(glyph.color, bg)];
+      if (parseFloat(glyph.webkitTextStrokeWidth) > 0) {
+        indicators.push(blend(glyph.webkitTextStrokeColor, bg));
+      }
+      const best = bestContrast(indicators, bg);
+      if (!best) return;
+
+      if (best.ratio < NON_TEXT_RATIO) {
+        reportViolation(el, `icon: ${el.className}`, best.fg, bg, best.ratio, NON_TEXT_RATIO);
       }
     }
 

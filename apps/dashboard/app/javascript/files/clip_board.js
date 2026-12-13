@@ -172,7 +172,7 @@ class ClipBoard {
         icon.title = typeLabel;
         icon.className = file.directory
           ? 'fa fa-folder color-gold'
-          : 'fa fa-file color-grey';
+          : 'fa fa-file color-lightgrey';
         icon.setAttribute('aria-hidden', 'true');
         listItem.appendChild(icon);
 

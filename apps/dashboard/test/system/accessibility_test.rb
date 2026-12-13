@@ -126,6 +126,18 @@ class AccessibilityTest < ApplicationSystemTestCase
     assert_selector('#main_container')
   end
 
+  test 'contrast watcher accepts outlined icons' do
+    visit('/')
+    # gold alone is 1.25:1 on a striped row, the dark outline from .color-gold makes it pass
+    page.execute_script(<<~JS)
+      const table = document.createElement('table');
+      table.className = 'table table-striped';
+      table.innerHTML = '<tbody><tr><td><span class="fa fa-folder color-gold"></span></td></tr></tbody>';
+      document.getElementById('main_container').appendChild(table);
+    JS
+    assert_selector('#main_container')
+  end
+
   test 'contrast watcher detects svg graphic violations' do
     visit('/')
     page.execute_script(<<~JS)
