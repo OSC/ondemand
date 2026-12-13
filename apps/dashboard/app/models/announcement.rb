@@ -31,7 +31,7 @@ class Announcement
     message = opts.fetch(:message, opts.fetch(:msg, '')).to_s
     message.blank? ? nil : message
   end
-  alias_method :msg, :message
+  alias msg message
 
   # The announcement's id. Used when storing that it has been dismissed.
   #  @return [String] the id
@@ -78,6 +78,7 @@ class Announcement
     return false if parse_error?
     return false unless message
     return false if dismissible? && !id
+
     true
   end
 
@@ -147,6 +148,7 @@ class Announcement
   end
 
   def build_error_opts(message, e)
-    { type: :danger, message: message, parse_error: true, error_message: e.message, error_class: e.class.to_s, file: @path.to_s }
+    { type: :danger, message: message, parse_error: true, error_message: e.message, error_class: e.class.to_s,
+file: @path.to_s }
   end
 end
