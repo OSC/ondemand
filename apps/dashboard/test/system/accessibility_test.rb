@@ -95,6 +95,25 @@ class AccessibilityTest < ApplicationSystemTestCase
     assert_match(/"required":3/, error.message)
   end
 
+  test 'contrast watcher detects icon violations in striped table rows' do
+    visit('/')
+    page.execute_script(<<~JS)
+      const table = document.createElement('table');
+      table.className = 'table table-striped';
+      table.innerHTML = '<tbody><tr><td><i class="fas fa-folder fa-fw"></i></td></tr></tbody>';
+      table.querySelector('i').style = 'color: gold';
+      document.getElementById('main_container').appendChild(table);
+    JS
+    error = assert_raises(Selenium::WebDriver::Error::JavascriptError) do
+      assert_selector('#main_container')
+    end
+    assert_match(/Contrast check failed/, error.message)
+    assert_match(/"text":"icon: fas fa-folder fa-fw"/, error.message)
+    assert_match(/"fg":"rgb\(255, 215, 0\)"/, error.message)
+    assert_match(/"bg":"rgb\(242, 242, 242\)"/, error.message)
+    assert_match(/"ratio":1\.25/, error.message)
+  end
+
   test 'contrast watcher uses the non-text ratio for icons' do
     visit('/')
     # grey on white is 3.95:1, would fail as text but is fine for an icon

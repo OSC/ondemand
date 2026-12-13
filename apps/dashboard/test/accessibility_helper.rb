@@ -95,9 +95,13 @@ class ActiveSupport::TestCase
       const style = window.getComputedStyle(el);
       const shadow = style.boxShadow;
     
+      // bootstrap tables color their cells with a translucent inset shadow
       if (shadow && shadow !== 'none' && shadow.includes('9999px')) {
-        const colorMatch = shadow.match(/rgba?\([^)]+\)/);
-        if (colorMatch) return colorMatch[0];
+        const colorMatch = shadow.match(/rgba?\\([^)]+\\)/);
+        if (colorMatch && !isTransparent(colorMatch[0])) {
+          const under = isTransparent(style.backgroundColor) ? 'rgb(255, 255, 255)' : style.backgroundColor;
+          return blend(colorMatch[0], under);
+        }
       }
     
       return style.backgroundColor;
