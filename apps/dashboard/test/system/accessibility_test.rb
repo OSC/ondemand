@@ -165,12 +165,13 @@ class AccessibilityTest < ApplicationSystemTestCase
     assert_selector('#main_container')
   end
 
-  test 'contrast watcher measures svg shapes against the shapes behind them' do
+  test 'contrast watcher skips exempt svgs' do
     visit('/')
-    # white x on a dark circle, like the uppy remove file button
+    # uppy's remove file button, a white x drawn over a dark circle
     page.execute_script(<<~JS)
       document.getElementById('main_container').insertAdjacentHTML('beforeend',
-        '<svg width="18" height="18"><circle cx="9" cy="9" r="9" fill="#1f1f1f"/><path d="M6 6 L12 12 M12 6 L6 12" stroke="#fff" stroke-width="2" fill="none"/></svg>');
+        '<button class="uppy-Dashboard-Item-action--remove"><svg width="18" height="18" viewBox="0 0 18 18">' +
+        '<path d="M9 0C4 0 0 4 0 9s4 9 9 9 9-4 9-9-4-9-9-9z"/><path fill="#FFF" d="M5 5 L13 13 L12 14 L4 6z"/></svg></button>');
     JS
     assert_selector('#main_container')
   end

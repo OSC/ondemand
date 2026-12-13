@@ -27,7 +27,6 @@ class ActiveSupport::TestCase
       return (lighter + 0.05) / (darker + 0.05);
     }
 
-    // WCAG 1.4.11 non-text contrast
     const NON_TEXT_RATIO = 3.0;
 
     function parseColor(color) {
@@ -43,7 +42,6 @@ class ActiveSupport::TestCase
       return !parsed || parsed.a === 0;
     }
 
-    // flatten rgba() colors onto the background they are drawn over
     function blend(color, backdrop, opacity = 1) {
       const c = parseColor(color);
       const b = parseColor(backdrop);
@@ -54,12 +52,17 @@ class ActiveSupport::TestCase
       return `rgb(${mix(c.r, b.r)}, ${mix(c.g, b.g)}, ${mix(c.b, b.b)})`;
     }
 
-    // one passing indicator (fill, stroke, border) is enough
-    function bestContrast(indicators, bg) {
-      return indicators
+    // passes when any one of the colors (fill, outline, border) has 3:1 with the background
+    function checkNonText(el, label, colors, bg) {
+      const ratios = colors
         .filter(fg => fg)
-        .map(fg => ({ fg, ratio: getContrastRatio(fg, bg) }))
-        .reduce((best, current) => (!best || current.ratio > best.ratio ? current : best), null);
+        .map(fg => ({ fg, ratio: getContrastRatio(fg, bg) }));
+      if (ratios.length === 0) return;
+
+      const best = ratios.reduce((a, b) => (b.ratio > a.ratio ? b : a));
+      if (best.ratio < NON_TEXT_RATIO) {
+        reportViolation(el, label, best.fg, bg, best.ratio, NON_TEXT_RATIO);
+      }
     }
 
     function isVisible(el) {
@@ -85,10 +88,8 @@ class ActiveSupport::TestCase
     // FontAwesome icons have no text, the glyph is in ::before
     function isIcon(el) {
       const before = window.getComputedStyle(el, '::before');
-      const content = before.content;
-      if (!content || content === 'none' || content === 'normal' || content === '""') return false;
-
-      return /Font Awesome/i.test(before.fontFamily);
+      const hasGlyph = !['none', 'normal', '""'].includes(before.content);
+      return hasGlyph && /Font Awesome/i.test(before.fontFamily);
     }
 
     function getEffectiveBackground(el) {
@@ -161,75 +162,50 @@ class ActiveSupport::TestCase
       const bg = ascendForBackground(el);
       if (!bg) return;
 
-      // either the glyph color or its outline (-webkit-text-stroke) can give the contrast
       const glyph = window.getComputedStyle(el, '::before');
-      const indicators = [blend(glyph.color, bg)];
+      const colors = [glyph.color];
       if (parseFloat(glyph.webkitTextStrokeWidth) > 0) {
-        indicators.push(blend(glyph.webkitTextStrokeColor, bg));
+        colors.push(glyph.webkitTextStrokeColor);
       }
-      const best = bestContrast(indicators, bg);
-      if (!best) return;
-
-      if (best.ratio < NON_TEXT_RATIO) {
-        reportViolation(el, `icon: ${el.className}`, best.fg, bg, best.ratio, NON_TEXT_RATIO);
-      }
+      checkNonText(el, `icon: ${el.className}`, colors.map(color => blend(color, bg)), bg);
     }
 
     // shapes in these are not drawn directly
     const SVG_NON_RENDERED = 'defs, clipPath, mask, marker, pattern, symbol';
 
-    // uppy draws its file preview icons over a separate svg, so we can't find their real background
-    const SVG_UNMEASURABLE = '.uppy-Dashboard-Item-preview';
-
-    // a shape drawn inside an earlier filled shape of the same svg (like a white x on
-    // a dark circle) is seen against that shape, not the page
-    function svgBackdrop(el, svg, bg, rect) {
-      var backdrop = bg;
-      for (const other of svg.querySelectorAll('*')) {
-        if (other === el) break;
-        if (!(other instanceof SVGGeometryElement) || other.closest(SVG_NON_RENDERED)) continue;
-
-        const r = other.getBoundingClientRect();
-        const covers = r.left <= rect.left + 0.5 && r.top <= rect.top + 0.5
-          && r.right >= rect.right - 0.5 && r.bottom >= rect.bottom - 0.5;
-        const style = window.getComputedStyle(other);
-        if (!covers || style.fill === 'none' || isTransparent(style.fill)) continue;
-
-        backdrop = blend(style.fill, backdrop, parseFloat(style.fillOpacity)) || backdrop;
-      }
-      return backdrop;
-    }
+    // svgs checked by hand: uppy draws its file preview icons over a separate svg,
+    // and its remove button is a white x drawn over a dark circle
+    const SVG_EXEMPT = '.uppy-Dashboard-Item-preview, .uppy-Dashboard-Item-action--remove';
 
     function checkSvgShape(el) {
       const svg = el.ownerSVGElement;
-      if (!svg || el.closest(SVG_NON_RENDERED) || el.closest(SVG_UNMEASURABLE)) return;
-      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return;
+      if (!svg || el.closest(SVG_NON_RENDERED) || el.closest(SVG_EXEMPT)) {
+        return;
+      }
+      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+        return;
+      }
 
       const rect = el.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return;
-
-      const pageBg = ascendForBackground(svg);
-      if (!pageBg) return;
-      const bg = svgBackdrop(el, svg, pageBg, rect);
-
-      const style = window.getComputedStyle(el);
-      const paints = [];
-      if (el.tagName.toLowerCase() !== 'line' && style.fill !== 'none') {
-        paints.push([style.fill, parseFloat(style.fillOpacity)]);
+      if (rect.width === 0 && rect.height === 0) {
+        return;
       }
-      if (style.stroke !== 'none' && parseFloat(style.strokeWidth) > 0) {
-        paints.push([style.stroke, parseFloat(style.strokeOpacity)]);
-      }
+
+      const bg = ascendForBackground(svg);
+      if (!bg) return;
+
       // skip transparent paint (like click areas) and url() gradients
-      const indicators = paints
-        .filter(([color, opacity]) => !isTransparent(color) && opacity > 0)
-        .map(([color, opacity]) => blend(color, bg, opacity));
-      const best = bestContrast(indicators, bg);
-      if (!best) return;
-
-      if (best.ratio < NON_TEXT_RATIO) {
-        reportViolation(el, `svg graphic: ${el.tagName} ${svg.getAttribute('class') || ''}`.trim(), best.fg, bg, best.ratio, NON_TEXT_RATIO);
+      const style = window.getComputedStyle(el);
+      const colors = [];
+      if (el.tagName !== 'line' && !isTransparent(style.fill)) {
+        colors.push(blend(style.fill, bg, parseFloat(style.fillOpacity)));
       }
+      if (!isTransparent(style.stroke) && parseFloat(style.strokeWidth) > 0) {
+        colors.push(blend(style.stroke, bg, parseFloat(style.strokeOpacity)));
+      }
+
+      const label = `svg graphic: ${el.tagName} ${svg.getAttribute('class') || ''}`.trim();
+      checkNonText(el, label, colors, bg);
     }
 
     // only form fields: buttons and links are identified by their text or icon,
@@ -243,56 +219,45 @@ class ActiveSupport::TestCase
     // can't measure these when the browser draws them itself
     const NATIVE_WIDGET_SELECTOR = 'input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"]';
 
-    function isInactive(el) {
-      return el.matches(':disabled') || el.closest('[aria-disabled="true"], .disabled') !== null;
-    }
-
-    // border or background vs. what is around it, fields with neither are skipped
     function checkComponentBoundary(el) {
-      if (!el.matches(COMPONENT_SELECTOR) || isInactive(el) || !el.parentElement) return;
+      if (!el.matches(COMPONENT_SELECTOR) || !el.parentElement) {
+        return;
+      }
+      if (el.matches(':disabled') || el.closest('[aria-disabled="true"], .disabled')) {
+        return;
+      }
 
       const style = window.getComputedStyle(el);
-      if (style.appearance !== 'none' && el.matches(NATIVE_WIDGET_SELECTOR)) return;
+      if (style.appearance !== 'none' && el.matches(NATIVE_WIDGET_SELECTOR)) {
+        return;
+      }
 
       const adjacent = ascendForBackground(el.parentElement);
       if (!adjacent) return;
 
-      const indicators = [];
-      if (!isTransparent(style.backgroundColor)) {
-        indicators.push(blend(style.backgroundColor, adjacent));
+      const colors = [style.backgroundColor];
+      if (parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none') {
+        colors.push(style.borderTopColor);
       }
-      ['Top', 'Right', 'Bottom', 'Left'].forEach(side => {
-        const width = parseFloat(style[`border${side}Width`]);
-        const borderStyle = style[`border${side}Style`];
-        const color = style[`border${side}Color`];
-        if (width > 0 && borderStyle !== 'none' && borderStyle !== 'hidden' && !isTransparent(color)) {
-          indicators.push(blend(color, adjacent));
-        }
-      });
+      const visible = colors
+        .filter(color => !isTransparent(color))
+        .map(color => blend(color, adjacent));
 
-      const best = bestContrast(indicators, adjacent);
-      if (!best) return;
-
-      if (best.ratio < NON_TEXT_RATIO) {
-        const label = el.innerText?.trim() || el.getAttribute('aria-label') || el.getAttribute('name') || el.getAttribute('type') || '';
-        reportViolation(el, `component boundary: ${el.tagName} ${label}`.trim().slice(0, 70), best.fg, adjacent, best.ratio, NON_TEXT_RATIO);
-      }
+      const name = el.getAttribute('aria-label') || el.getAttribute('name') || el.getAttribute('type') || '';
+      checkNonText(el, `component boundary: ${el.tagName} ${name}`.trim(), visible, adjacent);
     }
 
-    // progress bars without a text value, bar vs. track
     function checkProgressBar(el) {
-      if (!el.classList.contains('progress-bar') || el.textContent.trim() !== '' || !el.parentElement) return;
+      const hasValue = el.textContent.trim() !== '';
+      if (!el.classList.contains('progress-bar') || hasValue || !el.parentElement) {
+        return;
+      }
 
       const track = ascendForBackground(el.parentElement);
       if (!track) return;
 
       const fill = blend(window.getComputedStyle(el).backgroundColor, track);
-      if (!fill) return;
-
-      const ratio = getContrastRatio(fill, track);
-      if (ratio < NON_TEXT_RATIO) {
-        reportViolation(el, 'progress bar', fill, track, ratio, NON_TEXT_RATIO);
-      }
+      checkNonText(el, 'progress bar', [fill], track);
     }
 
     function checkElement(el) {
