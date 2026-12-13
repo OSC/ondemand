@@ -96,6 +96,12 @@ $ood-blue: rgb(0, 95, 133);
 // Load up dataTables bootstrap specific styles
 @import "datatables.net-bs5/css/dataTables.bootstrap5";
 
+// slightly darker selected row so white text and file icons keep their
+// contrast on the translucent striped and hover rows
+:root {
+  --dt-row-selected: 12, 103, 238;
+}
+
 // Use sticky footer in body of layout
 // See: https://css-tricks.com/couple-takes-sticky-footer/
 
