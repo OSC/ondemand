@@ -148,7 +148,12 @@ class Announcement
   end
 
   def build_error_opts(message, e)
-    { type: :danger, message: message, parse_error: true, error_message: e.message, error_class: e.class.to_s,
-file: @path.to_s }
+    { type:          :danger, 
+      message:       message, 
+      parse_error:   true, 
+      error_message: e.message, 
+      error_class:   e.class.to_s,
+      file:          @path.to_s 
+    }
   end
 end
