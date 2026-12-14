@@ -16,6 +16,22 @@ Changes are grouped by type:
 
 
 ## [Unreleased]
+Select a valid option after all options were hidden in dynamic form JS (#6256)\
+Match dynamic form JS options by value or label when hiding (#6257)\
+lint a random file (#6270)\
+rm unused key in i18n-congfig (#6271)\
+Let PUNs on Ubuntu 26.04 read /etc/ssh and run Node.js (#6261)\
+Extract shared queue label logic into SchedulerHelper (#6264)\
+Wrap long error paths in delete failure collapsible (#6111)\
+Feature/responsive type header in Files table (#6240)\
+Add ondemand.d support for dashboard support URL (#6029)\
+Fix long directory names overflowing files breadcrumbs (#6251)\
+Bump websocket-driver from 0.9.1 to 0.9.2 in /apps/myjobs (#6253)\
+lint a random file (#6258)\
+Bump websocket-driver from 0.9.1 to 0.9.2 in /apps/dashboard (#6252)\
+Bump minimatch from 11.0.8 to 11.0.10 in /apps/shell (#6250)\
+Keep Files favorites at the top when copying many files (#6215)\
+Update Changelog (#6259)
 
 ### Added
 - Batch Connect app sidebar menus are now collapsible in [5321](https://github.com/OSC/ondemand/pull/5321).
