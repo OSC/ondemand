@@ -183,8 +183,8 @@ class SavedSettingsTest < ApplicationSystemTestCase
         # show:
         visit(batch_connect_setting_path('sys/bc_paraview', name))
         assert_current_path(batch_connect_setting_path('sys/bc_paraview', name))
-        find('.card-header', text: name)
-        find('p', text: 'Account: abc123')
+        assert_selector('.card-header', text: name)
+        assert_selector('p', text: 'Account: abc123')
 
         # edit_settings:
         find("a[aria-label=\"Edit #{name} saved settings\"]").click
@@ -195,9 +195,8 @@ class SavedSettingsTest < ApplicationSystemTestCase
         fill_in(bc_ele_id('bc_account'), with: '')
         fill_in(bc_ele_id('bc_account'), with: 'def456')
         find('#batch_connect_session_save_template_submit').click
-        sleep 1
 
-        assert_equal(batch_connect_setting_path('sys/bc_paraview', name), current_path)
+        assert_current_path(batch_connect_setting_path('sys/bc_paraview', name))
         settings = YAML.safe_load(File.read(user_settings_file)).to_h
         assert_equal('def456', settings['batch_connect_templates']['sys/bc_paraview'][name]['bc_account'])
 
@@ -205,9 +204,8 @@ class SavedSettingsTest < ApplicationSystemTestCase
         page.accept_alert 'Are you sure?' do
           find("button[aria-label=\"Delete #{name} saved settings\"]").click
         end
-        sleep 1
 
-        assert_equal(new_batch_connect_session_context_path('sys/bc_paraview'), current_path)
+        assert_current_path(new_batch_connect_session_context_path('sys/bc_paraview'))
         settings = YAML.safe_load(File.read(user_settings_file)).to_h
         assert_equal({ 'batch_connect_templates' => {} }, settings)
       end
