@@ -28,3 +28,5 @@ in the developer views.
 
 See `config/configuration_singleton.rb` from the root of this directory for all
 the configurations you may be able to apply.
+
+TEST CHANGE
