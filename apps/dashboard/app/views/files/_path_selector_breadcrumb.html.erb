@@ -7,12 +7,10 @@
   </li>
 <% end %>
 
-<% if file_counter == (file_count - 1) %>
-  <li class="breadcrumb-item text-break">
+<li class="breadcrumb-item text-break">
+  <% if file_counter == (file_count - 1) %>
     <%= path_segment_with_slash(@filesystem, file.basename.to_s, file_counter, file_count) %>
-  </li>
-<% else %>
-  <li class="breadcrumb-item text-break">
+  <% else %>
     <a href="#" id="<%= files_path(@filesystem, file) %>"><%= path_segment_with_slash(@filesystem, file.basename.to_s, file_counter, file_count) %></a>
-  </li>
-<% end %>
+  <% end %>
+</li>
