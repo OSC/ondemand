@@ -127,6 +127,12 @@ All new issues are reviewed weekly by the OOD team to categorize correctly regar
 
 ## Pull Request Notes
 
+Large pull requests are often burdensome to review, and typically indicate that the scope of a pull request is too large.
+As a rule, pull requests should be as small as possible with a limited and well-defined scope. Maintainers may close any 
+pull request that exceeds 250 lines of functional code (excluding tests) or 15 files touched. Large features that are
+discussed in issues ahead of time may be excepted from these limits at the maintainers' discretion. If you would like a
+maintainer's help breaking up a large change into smaller PRs, please discuss this in an issue before a PR is opened.
+
 Ensure to include what issue this fixes in the **PR comment** to help with automated issue closing. Please do not
 put the issue number in the title of the PR since this can make things more difficult to track for the maintainers.
 
