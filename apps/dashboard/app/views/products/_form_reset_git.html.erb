@@ -1,7 +1,7 @@
 <div class="field">
   <div class="checkbox<%= " has-error" if product.errors[:reset_git].any? %>">
     <label>
-      <%= check_box_tag :reset_git %>
+      <%= check_box_tag :reset_git, '1', false, class: 'form-check-input me-1' %>
       Create a new Git Project from this?
     </label>
     <%- if product.errors[:reset_git].any? -%>
