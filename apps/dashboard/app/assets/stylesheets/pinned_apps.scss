@@ -39,7 +39,7 @@
   flex-direction: column;
   margin-bottom: 1em;
 
-  @media (max-width: 575.98px) {
+  @include media-breakpoint-down(sm) {
     max-width: 20rem;
     margin-left: auto;
     margin-right: auto;

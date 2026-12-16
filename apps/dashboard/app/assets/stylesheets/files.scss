@@ -92,7 +92,7 @@ div.datatables-status, div.transfers-status {
   }
 }
 
-@media (min-width: 768px) and (max-width: 1199.98px) {
+@include media-breakpoint-between(md, xl) {
   #favorites .favorite-item {
     flex-wrap: wrap;
 
