@@ -1,16 +1,14 @@
-@use "sass:map";
-
 .active-jobs-extended-panel {
 
-  @media (min-width: map.get($grid-breakpoints, lg)) {
+  @include media-breakpoint-up(lg) {
     max-width: 15em;
   }
 
-  @media (min-width: map.get($grid-breakpoints, xl)) {
+  @include media-breakpoint-up(xl) {
     max-width: 30em;
   }
 
-  @media (min-width: map.get($grid-breakpoints, xxl)) {
+  @include media-breakpoint-up(xxl) {
     max-width: 30em;
   }
 }
