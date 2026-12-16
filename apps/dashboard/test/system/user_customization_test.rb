@@ -3,8 +3,13 @@
 require 'application_system_test_case'
 
 class UserCustomizationTest < ApplicationSystemTestCase
-  def teardown
-    Singleton.__init__(UserCustomization)
+  def setup
+    reset_customization
+  end
+
+  def reset_customization
+    @customization = UserCustomization.new
+    UserCustomization.stubs(:instance).returns(@customization)
   end
 
   def stub_system_favorites(dir)
@@ -29,7 +34,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       stub_system_favorites(dir)
       settings_file = File.join(dir, '.user_settings.txt')
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         visit files_url(Rails.root.to_s)
         tr = find('a', exact_text: 'config').ancestor('tr')
         tr.find('button.dropdown-toggle').click
@@ -83,7 +88,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       ]}.to_yaml
       File.write(settings_file, existing_yaml)
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         visit files_url('/')
         within(find('#favorites a', text: Rails.root.join('test').to_s).ancestor('div.input-group')) do
           find('a.rename-favorite').click
@@ -112,7 +117,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       ]}.to_yaml
       File.write(settings_file, existing_yaml)
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         visit files_url('/')
 
         assert_selector("#favorites li", count: 5)
@@ -141,7 +146,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       }.to_yaml)
 
       with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         original_size = page.current_window.size
 
         page.current_window.resize_to(992, 1024)
@@ -187,7 +192,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       ]}.to_yaml
       File.write(settings_file, existing_yaml)
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         # Can't find favorite error
         UserCustomization.instance.stubs(:find_favorite).returns(nil)
         visit files_url('/')

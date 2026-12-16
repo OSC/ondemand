@@ -3,8 +3,13 @@
 require 'test_helper'
 
 class UserCustomizationTest < ActiveSupport::TestCase
-  def teardown
-    Singleton.__init__(UserCustomization)
+  def setup
+    reset_customization
+  end
+
+  def reset_customization
+    @customization = UserCustomization.new
+    UserCustomization.stubs(:instance).returns(@customization)
   end
 
   test 'supported actions are real methods' do
@@ -16,7 +21,7 @@ class UserCustomizationTest < ActiveSupport::TestCase
   test 'favorite_paths include system favorites' do
     Dir.mktmpdir do |dir|
       with_modified_env({ 'OOD_USER_SETTINGS_FILE' => File.join(dir, '.user_settings.txt') }) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         path1 = File.join(dir, 'fav_dir_1')
         path2 = File.join(dir, 'other_dir')
         favorites = [path1, path2].map do |d|
@@ -33,7 +38,7 @@ class UserCustomizationTest < ActiveSupport::TestCase
   test 'custom favorites append to system favorites' do
     Dir.mktmpdir do |dir|
       with_modified_env({ 'OOD_USER_SETTINGS_FILE' => File.join(dir, '.user_settings.txt') }) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         path1 = File.join(dir, 'fav_dir_1')
         path2 = File.join(dir, 'other_dir')
         favorites = [path1, path2].map do |d|
@@ -51,6 +56,21 @@ class UserCustomizationTest < ActiveSupport::TestCase
     end
   end
 
+  test 'real instance method cannot create multiple copies' do
+    UserCustomization.unstub(:instance)
+    slow_class = Class.new(UserCustomization) do
+      define_method(:initialize) do |*args, **kwargs, &block|
+        sleep 0.05 # releases the GVL and opens the race window
+        super(*args, **kwargs, &block)
+      end
+    end
+
+    # Now call instance across a bunch of threads and see how many are created
+    instances = Array.new(10) { Thread.new { slow_class.instance } }.map(&:value) 
+    assert_equal 1, instances.map(&:object_id).uniq.size
+    assert_same instances.first, slow_class.instance
+  end
+
   test 'empty user settings file drops settings cached from a previous file' do
     pollute_user_customization_settings
 
@@ -58,7 +78,7 @@ class UserCustomizationTest < ActiveSupport::TestCase
       settings_file = File.join(dir, 'settings.yml')
       File.write(settings_file, '')
       with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         custom_path = File.join(dir, 'custom_dir')
         FileUtils.mkdir_p(custom_path)
 
@@ -75,7 +95,7 @@ class UserCustomizationTest < ActiveSupport::TestCase
   def pollute_user_customization_settings
     fixture = Rails.root.join('test/fixtures/file_output/user_settings/saved_settings_menu.yml').to_s
     with_modified_env({ 'OOD_USER_SETTINGS_FILE' => fixture }) do
-      Singleton.__init__(UserCustomization)
+      reset_customization
       settings = UserCustomization.instance.send(:user_settings)
       assert_includes settings.keys, :batch_connect_templates
     end
