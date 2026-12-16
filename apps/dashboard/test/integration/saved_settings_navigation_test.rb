@@ -72,6 +72,27 @@ class SavedSettingsNavigationTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test 'saved settings with forward slashes in the name do not break pages with the menu' do
+    with_modified_env({ OOD_BC_SAVED_SETTINGS: 'true' }) do
+      Dir.mktmpdir do |dir|
+        user_settings_file = "#{dir}/user_settings.yml"
+        File.write(user_settings_file, {
+          'batch_connect_templates' => { 'sys/bc_paraview' => { 'gpu/large' => { 'bc_account' => 'abc123' } } }
+        }.to_yaml)
+        stub_user_settings(user_settings_file)
+
+        [batch_connect_sessions_path, new_batch_connect_session_context_path(token: 'sys/bc_paraview')].each do |page_path|
+          get page_path
+          assert_response :ok
+
+          menu_link = css_select('div#saved-settings-menu div.saved-settings-list a').first
+          assert_equal 'gpu/large', menu_link.text.strip
+          assert_equal '/batch_connect/sys/bc_paraview/settings/gpu%2Flarge', menu_link['href']
+        end
+      end
+    end
+  end
+
   def stub_user_settings(file = nil)
     file = "#{Rails.root}/test/fixtures/file_output/user_settings/saved_settings_menu.yml" if file.blank?
     Configuration.stubs(:user_settings_file).returns(file)
