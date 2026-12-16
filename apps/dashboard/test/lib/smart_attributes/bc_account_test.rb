@@ -12,8 +12,11 @@ module SmartAttributes
     end
 
     test 'widget should be select' do
-      attribute = SmartAttributes::AttributeFactory.build_bc_account({ widget: 'select', label: 'label',
-value: 'value' })
+      attribute = SmartAttributes::AttributeFactory.build_bc_account({ 
+        widget: 'select', 
+        label:  'label',
+        value:  'value' 
+      })
       assert_equal('select', attribute.widget)
       assert_equal('label', attribute.label)
       assert_equal({ script: { accounting_id: 'value' } }, attribute.submit)
