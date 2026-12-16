@@ -60,6 +60,7 @@ Changes are grouped by type:
   - OOD_DASHBOARD_HELP_CUSTOM_URL in [6054](https://github.com/OSC/ondemand/pull/6054).
   - OOD_DEVELOPER_DOCS_URL in [5949](https://github.com/OSC/ondemand/pull/5949).
   - OOD_LOCALE and OOD_LOCALES_ROOT in [5960](https://github.com/OSC/ondemand/pull/5960).
+  - OOD_DASHBOARD_SUPPORT_URL in [6029](https://github.com/OSC/ondemand/pull/6029).
 - NSF Access outages widget in [5864](https://github.com/OSC/ondemand/pull/5864).
 - NSF announcements widget in [5875](https://github.com/OSC/ondemand/pull/5875).
 - Proxy locations now set a CSP header in [5832](https://github.com/OSC/ondemand/pull/5832).
@@ -123,6 +124,11 @@ Changes are grouped by type:
 - .page-header class displays as intended in [6184](https://github.com/OSC/ondemand/pull/6184).
 - Invalid `form.yml.erb` files no longer cause expensive re-rendering in [5319](https://github.com/OSC/ondemand/pull/5319).
 - Favorites and errors in the path_selector work better with multiple path_selectors in [6214](https://github.com/OSC/ondemand/pull/6214).
+- PUNs on Ubuntu 26.04 can now read /etc/ssh. Also EL9 and Ubuntu 26.04 can run Node.js in [6261](https://github.com/OSC/ondemand/pull/6261).
+- Dynamic form JS options can now be matched by value or label when hiding in [6257](https://github.com/OSC/ondemand/pull/6257).
+- A valid option (or blank) is now selected after all options were hidden in dynamic form JS in [6256](https://github.com/OSC/ondemand/pull/6256).
+- Errors in the files app with very long paths no longer overflow horizontally in [6111](https://github.com/OSC/ondemand/pull/6111).
+- Very long directory paths no longer overflow the breadcrumbs horizontally in the files app in [6251](https://github.com/OSC/ondemand/pull/6251).
 
 ### Changed
 - Packages no longer depend on rclone in [5436](https://github.com/OSC/ondemand/pull/5436).
@@ -141,6 +147,8 @@ Changes are grouped by type:
 - Upgrade nginx to 1.30.8 and passenger to 6.1.3 in [6211](https://github.com/OSC/ondemand/pull/6211).
 - App descriptions now sanitize their HTML in [6185](https://github.com/OSC/ondemand/pull/6185).
 - An empty or null dex configuration no longer enables default dex settings in [6207](https://github.com/OSC/ondemand/pull/6207).
+- The copy or move list in the files app has been moved to be above the table in [6215](https://github.com/OSC/ondemand/pull/6215).
+- The owner and mode columns in the files table automatically collapse on small screens in [6240](https://github.com/OSC/ondemand/pull/6240).
 
 ## [4.2.6] - 2026-11-04
 
