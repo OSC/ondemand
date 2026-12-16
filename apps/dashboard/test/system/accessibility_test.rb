@@ -165,7 +165,7 @@ class AccessibilityTest < ApplicationSystemTestCase
     assert_selector('#main_container')
   end
 
-  test 'contrast watcher skips exempt svgs' do
+  test 'contrast watcher skips exempt elements' do
     visit('/')
     # uppy's remove file button, a white x drawn over a dark circle
     page.execute_script(<<~JS)
@@ -234,10 +234,62 @@ class AccessibilityTest < ApplicationSystemTestCase
       assert_selector('#main_container')
     end
     assert_match(/Contrast check failed/, error.message)
-    assert_match(/"text":"progress bar"/, error.message)
+    assert_match(/"text":"component boundary: DIV progress-bar bg-info w-50"/, error.message)
     assert_match(/"fg":"rgb\(13, 202, 240\)"/, error.message)
     assert_match(/"bg":"rgb\(233, 236, 239\)"/, error.message)
     assert_match(/"ratio":1\.65/, error.message)
     assert_match(/"required":3/, error.message)
+  end
+
+  test 'contrast watcher fails widgets the browser draws itself' do
+    visit('/')
+    page.execute_script(<<~JS)
+      document.getElementById('main_container').insertAdjacentHTML('beforeend', '<input type="checkbox">');
+    JS
+    error = assert_raises(Selenium::WebDriver::Error::JavascriptError) do
+      assert_selector('#main_container')
+    end
+    assert_match(/The browser draws this widget itself/, error.message)
+    assert_match(/"type":"checkbox"/, error.message)
+  end
+
+  test 'contrast watcher ignores inactive elements' do
+    visit('/')
+    page.execute_script(<<~JS)
+      document.getElementById('main_container').insertAdjacentHTML('beforeend',
+        '<button type="button" disabled><span style="color: lightgrey">Disabled</span></button>' +
+        '<a class="btn disabled" style="color: lightgrey">Disabled link</a>');
+    JS
+    assert_selector('#main_container')
+  end
+
+  test 'contrast watcher blends translucent colors' do
+    visit('/')
+    page.execute_script(<<~JS)
+      const span = document.createElement('span');
+      span.textContent = 'Faint';
+      span.style = 'color: rgba(0, 0, 0, 0.2)';
+      document.getElementById('main_container').appendChild(span);
+    JS
+    error = assert_raises(Selenium::WebDriver::Error::JavascriptError) do
+      assert_selector('#main_container')
+    end
+    assert_match(/Contrast check failed/, error.message)
+    assert_match(/"fg":"rgb\(204, 204, 204\)"/, error.message)
+    assert_match(/"bg":"rgb\(255, 255, 255\)"/, error.message)
+    assert_match(/"ratio":1\.61/, error.message)
+  end
+
+  test 'contrast watcher fails colors it cannot read' do
+    visit('/')
+    page.execute_script(<<~JS)
+      document.getElementById('main_container').insertAdjacentHTML('beforeend',
+        '<svg width="20" height="20"><defs><linearGradient id="fade"><stop offset="0" stop-color="grey"/></linearGradient></defs>' +
+        '<rect width="20" height="20" fill="url(#fade)"/></svg>');
+    JS
+    error = assert_raises(Selenium::WebDriver::Error::JavascriptError) do
+      assert_selector('#main_container')
+    end
+    assert_match(/Could not read the color/, error.message)
   end
 end
