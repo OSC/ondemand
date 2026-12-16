@@ -135,7 +135,7 @@ count toward either limit.
 
 If you are planning a large change, please open an issue before you start and include a proposed plan for splitting 
 it into smaller pull requests, where you may include links to diffs or branches for discussion. A maintainer can 
-privide feedback on the plan, but contributors are responsible for dividing up the work. For strategies on splitting 
+provide feedback on the plan, but contributors are responsible for dividing up the work. For strategies on splitting 
 up changes, see [Google's guide to small changes](https://google.github.io/eng-practices/review/developer/small-cls.html).
 
 Ensure to include what issue this fixes in the **PR comment** to help with automated issue closing. Please do not
