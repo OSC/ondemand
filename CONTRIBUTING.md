@@ -127,6 +127,17 @@ All new issues are reviewed weekly by the OOD team to categorize correctly regar
 
 ## Pull Request Notes
 
+Pull requests should be as small as possible, with a limited and well-defined scope. Large pull requests are burdensome 
+to review, and indicate that the scope of a pull request is too broad and it should be split into smaller pieces.
+Pull requests that change more than 250 lines of functional code or 15 files touched will be closed without review,
+unless the large size has been discussed with maintainers in an issue beforehand. Tests and generated files do not 
+count toward either limit. 
+
+If you are planning a large change, please open an issue before you start and include a proposed plan for splitting 
+it into smaller pull requests, where you may include links to diffs or branches for discussion. A maintainer can 
+provide feedback on the plan, but contributors are responsible for dividing up the work. For strategies on splitting 
+up changes, see [Google's guide to small changes](https://google.github.io/eng-practices/review/developer/small-cls.html).
+
 Ensure to include what issue this fixes in the **PR comment** to help with automated issue closing. Please do not
 put the issue number in the title of the PR since this can make things more difficult to track for the maintainers.
 
