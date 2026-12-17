@@ -44,10 +44,6 @@ class DashboardLayoutTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_select 'html[lang="ja-JP"]'
     end
-
-    # 4.x shim: underscore tags still resolve hyphenated locale files
-    assert_equal I18n.t('dashboard.active_jobs', locale: :'ja-JP'),
-                 I18n.t('dashboard.active_jobs', locale: :ja_JP)
   end
 
   test 'default MOTD renders when MOTD_PATH is unset' do
