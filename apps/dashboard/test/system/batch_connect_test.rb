@@ -2940,6 +2940,69 @@ class BatchConnectTest < ApplicationSystemTestCase
     end
   end
 
+  test 'auto_cores are queue aware' do
+    Dir.mktmpdir do |dir|
+      form = <<~HEREDOC
+        cluster: oakley
+        form:
+          - auto_queues
+          - auto_cores
+      HEREDOC
+      make_bc_app(dir, form, scontrol: true, sacctmgr: true)
+      stub_sinfo
+      
+      visit new_batch_connect_session_context_url('sys/app')
+
+      assert_equal('batch', find_value('auto_queues'))
+      assert_equal(80, find_max('auto_cores'))
+
+      select('condo-ccapp-backfill-parallel', from: bc_ele_id('auto_queues'))
+      assert_equal(40, find_max('auto_cores'))
+
+      select('condo-gao-gpu-backfill-parallel', from: bc_ele_id('auto_queues'))
+      assert_equal(48, find_max('auto_cores'))
+
+      select('batch', from: bc_ele_id('auto_queues'), match: :first)
+      assert_equal(80, find_max('auto_cores'))
+    end
+  end
+
+  test 'auto_cores are queue and cluster aware' do
+    Dir.mktmpdir do |dir|
+      form = <<~HEREDOC
+        cluster: '*'
+        form:
+          - auto_queues
+          - auto_cores
+      HEREDOC
+      make_bc_app(dir, form, scontrol: true, sacctmgr: true)
+      stub_sinfo
+      
+      visit new_batch_connect_session_context_url('sys/app')
+
+      assert_equal('oakley', find_value('cluster'))
+      assert_equal('batch', find_value('auto_queues'))
+      assert_equal(80, find_max('auto_cores'))
+
+      select('condo-gao-gpu-backfill-parallel', from: bc_ele_id('auto_queues'))
+      assert_equal(48, find_max('auto_cores'))
+
+      select('batch', from: bc_ele_id('auto_queues'), match: :first)
+      assert_equal(80, find_max('auto_cores'))
+      # Now select a different cluster with an unlimited queue selected
+      select('Owens', from: bc_ele_id('cluster'))
+      assert_equal('batch', find_value('auto_queues'))
+      assert_equal(48, find_max('auto_cores'))
+
+      select('debug', from: bc_ele_id('auto_queues'), match: :first)
+      assert_equal(28, find_max('auto_cores'))
+      # Now select a different cluster with a limited queue selected
+      select('Oakley', from: bc_ele_id('cluster'))
+      assert_equal('debug', find_value('auto_queues'))
+      assert_equal(48, find_max('auto_cores'))
+    end
+  end
+
   test 'path_selector works' do
     Dir.mktmpdir do |dir|
       "#{dir}/app".tap { |d| Dir.mkdir(d) }
