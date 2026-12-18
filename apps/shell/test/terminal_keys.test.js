@@ -114,7 +114,7 @@ function htermBackspace(backspaceSendsBackspace) {
 // installKeys() wired to just enough of a page and terminal to run its
 // Backspace listener. onVTKeystroke follows hterm's Terminal, which hands the
 // string to the io object that runTerminal binds to OodShell#onVTKeystroke.
-function setupKeys({ backspaceSendsBackspace = false, applicationCursor = false } = {}) {
+function setupKeys({ storage, backspaceSendsBackspace = false, applicationCursor = false } = {}) {
   const listeners = [];
   const screen = { addEventListener: (type, fn) => { if (type === 'keydown') listeners.push(fn); } };
   const makeElement = () => ({
@@ -132,7 +132,7 @@ function setupKeys({ backspaceSendsBackspace = false, applicationCursor = false 
     querySelector: (selector) => modifierButtons[/data-modifier="(\w+)"/.exec(selector)[1]]
   };
   const window = {
-    localStorage: { getItem: () => null, setItem: () => {} },
+    localStorage: storage || { getItem: () => null, setItem: () => {} },
     matchMedia: () => ({ matches: true })
   };
 
@@ -157,7 +157,7 @@ function setupKeys({ backspaceSendsBackspace = false, applicationCursor = false 
     return ev;
   };
   const sent = () => shell.socket.send.mock.calls.map(([json]) => JSON.parse(json).input);
-  return { shell, keydown, sent, modifierButtons };
+  return { shell, keydown, sent, modifierButtons, keys, toggle };
 }
 
 describe('Shift+Up/Down with an on-screen modifier', () => {
@@ -257,4 +257,15 @@ describe('Backspace with Ctrl armed on the on-screen keys', () => {
     expect(sent()).toEqual([]);
     expect(shell.modifiers.ctrl).toBe(true);
   });
+});
+
+test('keys remain usable when reading and saving preferences fails', () => {
+  const blocked = () => { throw new Error('Storage blocked'); };
+  const { keys, toggle } = setupKeys({ storage: { getItem: blocked, setItem: blocked } });
+  expect(keys.hidden).toBe(false);
+  expect(toggle.disabled).toBe(false);
+  const click = toggle.addEventListener.mock.calls.find(([type]) => type === 'click')[1];
+  click();
+  expect(keys.hidden).toBe(true);
+  expect(toggle.attributes['aria-expanded']).toBe('false');
 });
