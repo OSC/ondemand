@@ -17,7 +17,11 @@ module NginxStage
       raise MissingPidFile, "missing PID file: #{pid_path}" unless @pid_path.exist?
       raise InvalidPidFile, "invalid PID file: #{pid_path}" unless @pid_path.file?
 
-      @pid = @pid_path.read.to_i
+      # String#to_i converts an empty file to 0, and getpgid(0) succeeds.
+      # Linux pid_t is a signed 32-bit integer; a PID has at most ten decimal digits.
+      digits = @pid_path.binread[/\A\s*([0-9]{1,10})\s*\z/, 1]
+      @pid = digits&.to_i
+      raise InvalidPidFile, "invalid PID file: #{pid_path}" unless @pid&.between?(1, 2**31 - 1)
     end
 
     # Whether the corresponding pid is a running process
