@@ -87,6 +87,10 @@ jQuery(function() {
     $(CONTENTID).trigger(DATATABLE_EVENTNAME.reloadTable);
   });
 
+  $(document).on('click', '.transfers-status .cancel-transfer', function (event) {
+    fileOps.cancelTransfer(event.currentTarget);
+  });
+
   $("#new-file-btn").on("click", function () {
     $(CONTENTID).trigger(EVENTNAME.newFilePrompt);
   });
@@ -616,7 +620,7 @@ class FileOps {
         this.updateClipboard();
       }
 
-      this.fadeOutTransferStatus(data);
+      if (data.completed && !data.error_message) this.fadeOutTransferStatus(data);
       this.doneLoading();
       this.reloadTable();
 
@@ -643,6 +647,19 @@ class FileOps {
     $(id).fadeOut(4000);
   }
 
+  async cancelTransfer(button) {
+    button.disabled = true;
+    try {
+      const response = await fetch(button.dataset.cancelUrl, this.jsonRequestOptions('DELETE'));
+      if (!response.ok) {
+        throw new Error(response.statusText);
+      }
+    } catch (error) {
+      button.disabled = false;
+      OODAlertError(`Could not cancel the transfer: ${error.message}`);
+    }
+  }
+
   reportTransferTemplate(data) {
     let html = '';
     
@@ -650,11 +667,11 @@ class FileOps {
       if (data.error_summary) {
         html += `
           <div id="${data.id}" class="alert alert-danger alert-dismissible fade show" role="alert">
-            <b><i class="fas fa-exclamation-triangle"></i> ${data.error_summary}</b>
+            <b><i class="fas fa-exclamation-triangle"></i> ${_.escape(data.error_summary)}</b>
             <button class="btn btn-outline-dark btn-sm ms-3 collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#${data.id}-error-report" aria-expanded="false" aria-controls="${data.id}-error-report">See details</button>
             <div id="${data.id}-error-report" class="collapse">
               <div class="mt-3 card">
-                <pre class="card-body text-prewrap text-break">${data.error_message}</pre>
+                <pre class="card-body text-prewrap text-break">${_.escape(data.error_message)}</pre>
               </div>
              </div>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -663,14 +680,18 @@ class FileOps {
       } else {
         html += `
           <span class="text-${data.bootstrap_class}" id="${data.id}">
-            <b><i class="fas ${data.fa_label}"></i> ${data.summary}</b>
+            <b><i class="fas ${data.fa_label}"></i> ${_.escape(data.summary)}</b>
           </span>
         `;
       }
     } else {
+      const summary = data.cancellation_requested ? 'Canceling transfer…' : data.summary;
+      const cancelButton = data.cancel_url ?
+        `<button class="btn btn-outline-secondary btn-sm ms-2 cancel-transfer" type="button" data-cancel-url="${data.cancel_url}">Cancel</button>` :
+        '';
       html += `
         <span class="text-${data.bootstrap_class}" id="${data.id}">
-          <b><i class="fas ${data.fa_label}"></i> ${data.summary}</b>
+          <b><i class="fas ${data.fa_label}"></i> ${_.escape(summary)}</b>${cancelButton}
         </span>
       `;
     }

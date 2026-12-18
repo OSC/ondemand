@@ -387,6 +387,30 @@ class FilesTest < ApplicationSystemTestCase
     end
   end
 
+  test 'cancel a queued copy from Files' do
+    adapter = TransferLocalJob.queue_adapter
+    TransferLocalJob.queue_adapter = :test
+
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      root.join('source.txt').write('data')
+      destination = root.join('destination').tap(&:mkpath)
+
+      visit files_url(dir)
+      find('tbody a', exact_text: 'source.txt').ancestor('tr').check
+      find('#copy-move-btn').click
+      visit files_url(destination.to_s)
+      find('#clipboard-copy-to-dir').click
+      find('.transfers-status .cancel-transfer').click
+
+      assert_selector '.transfers-status [role="alert"]', text: 'Transfer canceled'
+      refute_predicate destination.join('source.txt'), :exist?
+    end
+  ensure
+    TransferLocalJob.queue_adapter = adapter
+    Transfer.transfers.clear
+  end
+
   test 'copying directory contents with select all' do
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(["#{dir}/src/app", "#{dir}/dest"])
