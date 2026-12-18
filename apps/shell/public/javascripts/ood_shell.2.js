@@ -237,7 +237,12 @@ OodShell.prototype.installKeys = function () {
   const keys = document.getElementById('terminal_keys');
   const toggle = document.getElementById('terminal_keys_toggle');
   const terminalDocument = this.term.getDocument();
-  const saved = window.localStorage.getItem('ood_shell_keys');
+  let saved = null;
+  try {
+    saved = window.localStorage.getItem('ood_shell_keys');
+  } catch {
+    // Storage may be blocked. Use the device default.
+  }
 
   const show = function (visible) {
     keys.hidden = !visible;
@@ -248,7 +253,11 @@ OodShell.prototype.installKeys = function () {
   show(saved === null ? window.matchMedia('(pointer: coarse)').matches : saved === 'true');
   toggle.addEventListener('click', function () {
     show(keys.hidden);
-    window.localStorage.setItem('ood_shell_keys', !keys.hidden);
+    try {
+      window.localStorage.setItem('ood_shell_keys', !keys.hidden);
+    } catch {
+      // Keep the user's choice for this session.
+    }
   });
   toggle.disabled = false;
 
