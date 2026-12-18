@@ -6,6 +6,53 @@ class TransferLocalJobTest < ActiveJob::TestCase
     ActiveJob::QueueAdapters::TestAdapter.new
   end
 
+  test 'a move cannot overwrite or enter a destination claimed after validation' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap { |path| path.write('original') }
+      destination = root.join('target')
+      [-> { destination.write('winner') }, -> { destination.mkdir }, -> { destination.make_symlink('missing') }].each do |claim|
+        transfer = PosixTransfer.build(action: 'mv', files: { source.to_s => destination.to_s })
+        assert transfer.valid?, transfer.errors.full_messages.inspect
+        claim.call
+        before = destination.lstat.ino
+        transfer.perform
+        refute transfer.success?
+        assert_equal 'original', source.read
+        assert_equal before, destination.lstat.ino
+        assert_equal 'winner', destination.read if destination.file?
+        assert_empty destination.children if destination.directory?
+        FileUtils.remove_entry(destination)
+      end
+    end
+  end
+
+  test 'a cross-device collision leaves both entries intact and removes staging' do
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, 'source')
+      destination = File.join(dir, 'target')
+      File.write(source, 'original')
+      File.write(destination, 'winner')
+      LocalMove.expects(:rename_exclusive).twice.raises(Errno::EXDEV).then.raises(Errno::EEXIST)
+      assert_raises(Errno::EEXIST) { LocalMove.call(source, destination) }
+      assert_equal 'original', File.read(source)
+      assert_equal 'winner', File.read(destination)
+      assert_equal %w[source target], Dir.children(dir).sort
+    end
+  end
+
+  test 'an uncontested local move preserves the inode' do
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, 'source')
+      destination = File.join(dir, 'target')
+      File.write(source, 'original')
+      inode = File.stat(source).ino
+      LocalMove.call(source, destination)
+      refute File.exist?(source)
+      assert_equal inode, File.stat(destination).ino
+    end
+  end
+
   test "copy job copies a file" do
     Dir.mktmpdir do |dir|
       testfile = File.join(dir, 'test')
