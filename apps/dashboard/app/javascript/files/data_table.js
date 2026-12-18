@@ -8,7 +8,6 @@ import { toHumanSize, ariaNotify, customizeTableHeaders } from '../utils.js';
 const EVENTNAME = {
     getJsonResponse: 'getJsonResponse',
     reloadTable: 'reloadTable',
-    transferCompleted: 'transferCompleted',
     goto: 'goto',
 };
 
@@ -25,16 +24,12 @@ jQuery(function () {
     /* TABLE ACTIONS */
     
     window.onpopstate = function(event) {
-      table.restoreHistoryEntry();
+      table.goto(location.href)
     };
 
     $(CONTENTID).on(EVENTNAME.reloadTable, function (e, options) {
         let url = $.isEmptyObject(options) ? '' : options.url;
         table.reloadTable(url);
-    });
-
-    $(CONTENTID).on(EVENTNAME.transferCompleted, (_event, transfer) => {
-        table.refreshAfterTransfer(transfer);
     });
 
     $(CONTENTID).on(EVENTNAME.getJsonResponse, function (e, options) {
@@ -135,7 +130,8 @@ jQuery(function () {
         if (e.key == "ArrowDown") {
             e.preventDefault();
 
-            let tr = $(this.closest('tr')).nextAll('tr').has('input[type=checkbox]:enabled').get(0);
+            // let tr = this.closest('tr').nextSibling;
+            let tr = $(this.closest('tr')).next('tr').get(0);
             if (tr) {
                 tr.querySelector('input[type=checkbox]').focus();
 
@@ -152,7 +148,7 @@ jQuery(function () {
         else if (e.key == "ArrowUp") {
             e.preventDefault();
 
-            let tr = $(this.closest('tr')).prevAll('tr').has('input[type=checkbox]:enabled').get(0);
+            let tr = $(this.closest('tr')).prev('tr').get(0);
             if (tr) {
                 tr.querySelector('input[type=checkbox]').focus();
 
@@ -179,8 +175,6 @@ jQuery(function () {
 
 class DataTable {
     _table = null;
-    _listingRequest = null;
-    _navigation = null;
 
     constructor() {
         this.loadDataTable();
@@ -214,8 +208,7 @@ class DataTable {
                 toggleable: true,
                 // don't trigger select checkbox column as select
                 // if you need to omit more columns, use a "selectable" class on the columns you want to support selection
-                selector: 'td:not(:first-child)',
-                selectable: row => !row.dangling_symlink
+                selector: 'td:not(:first-child)'
             },
             headerCallback: (thead, _data, _start, _end, _display) => {
                 customizeTableHeaders(thead);
@@ -237,21 +230,10 @@ class DataTable {
                     orderable: false,
                     defaultContent: '<input type="checkbox">',
                     render: (data, type, row, meta) => {
-                        if (row.dangling_symlink) {
-                            return '<input type="checkbox" class="file-select" aria-label="Select row" disabled>';
-                        }
                         return `<input type='checkbox' class='file-select' data-dl-url='${row.download_url}' aria-label="Select row">`;
                     }
                 },
-                {
-                    data: 'type',
-                    render: (data, type, row) => {
-                        if (row.dangling_symlink) {
-                            return '<span title="Broken symbolic link" class="fa fa-unlink"><span class="sr-only">Broken symbolic link</span></span>';
-                        }
-                        return data == 'd' ? '<span title="directory" class="fa fa-folder" style="color: gold"><span class="sr-only">directory</span></span>' : '<span title="file" class="fa fa-file" style="color: lightgrey"><span class="sr-only">file</span></span>';
-                    }
-                },
+                { data: 'type', render: (data, type, row, meta) => data == 'd' ? '<span title="directory" class="fa fa-folder" style="color: gold"><span class="sr-only">directory</span></span>' : '<span title="file" class="fa fa-file" style="color: lightgrey"><span class="sr-only">file</span></span>' }, // type
                 { name: 'name', data: 'name', className: 'text-break', render: (data, type, row, meta) => this.renderNameColumn(data, type, row, meta) }, // name
                 { name: 'actions', orderable: false, searchable: false, data: null, render: (data, type, row, meta) => this.actionsBtnTemplate({ row_index: meta.row, file: row.type != 'd', data: row }) },
                 {
@@ -309,34 +291,14 @@ class DataTable {
         return ele.body.innerHTML;
     }
 
-    refreshAfterTransfer(transfer) {
-        // Until navigation commits, history still describes the previous directory.
-        // Reload the pending URL rather than letting its older snapshot win.
-        const { currentDirectory, currentFilesystem } = history.state;
-        const affected = transfer.affected_dirs
-            ? currentFilesystem === 'fs' && transfer.affected_dirs.includes(currentDirectory)
-            : transfer.target_dir === currentDirectory;
-        if (this._navigation || affected) {
-            this.reloadTable();
-        }
-    }
-
     async reloadTable(url) {
-        const navigation = this._navigation;
-        // A refresh during navigation should load and commit the pending destination.
-        const requestUrl = navigation?.url || url || history.state.currentDirectoryUrl;
-        this._listingRequest?.abort();
-        this._listingRequest = new AbortController();
-        const { signal } = this._listingRequest;
-        this.setLoading(true);
+        var request_url = url || history.state.currentDirectoryUrl;
+
+        this.toggleSpinner();
 
         try {
-            const response = await fetch(requestUrl, {
-                headers: { 'Accept': 'application/json' }, cache: 'no-store', signal
-            });
+            const response = await fetch(request_url, { headers: { 'Accept': 'application/json' }, cache: 'no-store' });
             const data = await this.dataFromJsonResponse(response);
-            if (signal.aborted) return;
-
             history.state.currentFilenames = Array.from(data.files, x => x.name);
             $('#shell-wrapper').replaceWith(this.cleanHtml(data.shell_dropdown_html));
 
@@ -357,6 +319,7 @@ class DataTable {
                 document.title = data.page_title;
             }
 
+            let result = await Promise.resolve(data);
             $('td input[type=checkbox]').on('keypress', function(event) {
                 if (event.which === 13) {
                     this.checked = !this.checked;
@@ -369,29 +332,24 @@ class DataTable {
                 }
             });
 
-            // A plain refresh can also recover a failed history traversal.
-            if (navigation || !$('#path-breadcrumbs').children().length) {
-                this.finishNavigation(navigation || { pushState: false }, data);
-            }
-        } catch (e) {
-            if (signal.aborted) return;
+            this.toggleSpinner();
 
+            return result;
+        } catch (e) {
             OODAlertError(e.message);
             console.error(e);
+
             $('#open-in-terminal-btn').addClass('disabled');
-        } finally {
-            // Only the active request may clear pending navigation and hide the spinner.
-            if (!signal.aborted) {
-                this._listingRequest = null;
-                this._navigation = null;
-                this.setLoading(false);
-            }
+            this.toggleSpinner();
+            
+            // Removed this as it was causing a JS Error and there is no reprocution from removing it.
+            // return await Promise.reject(e);
         }
     }
 
-    setLoading(loading) {
-        document.querySelector(SPINNERID).classList.toggle('d-none', !loading);
-        document.querySelector(CONTENTID).classList.toggle('d-none', loading);
+    toggleSpinner() {
+        document.querySelector(SPINNERID).classList.toggle('d-none');
+        document.querySelector(CONTENTID).classList.toggle('d-none');
     }
 
     updateDotFileVisibility() {
@@ -555,20 +513,12 @@ class DataTable {
             }
         }
 
-        // Only the link itself can be copied. Keep target actions disabled.
-        if (data.dangling_symlink) {
-            dropdownMenu.appendChild(this.actionsDropdownItem(
-                ['copy-symlink'],
-                rowIndex,
-                '<i class="fas fa-copy" aria-hidden="true"></i> Copy symbolic link',
-            ));
-        } else {
-            dropdownMenu.appendChild(this.actionsDropdownItem(
-                ['rename-file'],
-                rowIndex,
-                '<i class="fas fa-font" aria-hidden="true"></i> Rename',
-            ));
-        }
+        // Create Rename option
+        dropdownMenu.appendChild(this.actionsDropdownItem(
+            ['rename-file'],
+            rowIndex,
+            '<i class="fas fa-font" aria-hidden="true"></i> Rename',
+        ));
 
         // Create Download option if it's enabled and the URL exists
         if (downloadEnabled() && data.download_url) {
@@ -590,9 +540,7 @@ class DataTable {
         }
  
         // Add a divider between options
-        if (dropdownMenu.children.length > 0) {
-            dropdownMenu.appendChild(this.actionsDropdownDivider());
-        }
+        dropdownMenu.appendChild(this.actionsDropdownDivider());
 
         // Create the Delete option
         dropdownMenu.appendChild(this.actionsDropdownItem(
@@ -618,39 +566,37 @@ class DataTable {
         $('#directory-contents_info').html(`${msg} - ${rows} rows selected`);
     }
 
-    restoreHistoryEntry() {
-        // Back/Forward already changed history.state. File actions resolve names
-        // against it, so discard the previous rows even if the new fetch fails.
-        this._table.rows().deselect();
-        this._table.clear().draw();
-        $('#select_all').prop('checked', false);
-        $('#path-breadcrumbs, #shell-wrapper').empty();
-        this.updateGlobus();
-        $(CONTENTID + '_caption').text('');
-        return this.goto(location.href, false);
-    }
+    goto(url, pushState = true, show_processing_indicator = true) {
+        if(url == history.state.currentDirectoryUrl)
+            pushState = false;
 
-    goto(url, pushState = true) {
-        this._navigation = { url, pushState };
-        return this.reloadTable();
-    }
+	const shouldPushState = pushState;
+	const navigatingTo = url;
+        this.reloadTable(url)
+	    .then((data) => {
+                if(data) {
+                    $('#path-breadcrumbs').html(this.cleanHtml(data.breadcrumbs_html));
+                    if(shouldPushState && location.href !== navigatingTo) {
+                        // Clear search query when moving to another directory.
+                        this._table.search('').draw();
 
-    finishNavigation({ url, pushState }, data) {
-        $('#path-breadcrumbs').html(this.cleanHtml(data.breadcrumbs_html));
-        if (pushState && url !== history.state.currentDirectoryUrl && location.href !== url) {
-            // Clear search query when moving to another directory.
-            this._table.search('').draw();
-
-            history.pushState({
-                currentDirectory: data.path,
-                currentDirectoryUrl: data.url,
-                currentFilesPath: data.files_path,
-                currentFavoritesPath: history.state.currentFavoritesPath,
-                currentFilesUploadPath: data.files_upload_path,
-                currentFilesystem: data.filesystem,
-                currentFilenames: Array.from(data.files, x => x.name)
-            }, data.name, data.url);
-        }
-        this.updateGlobus();
-    }
+                        history.pushState({
+                            currentDirectory: data.path,
+                            currentDirectoryUrl: data.url,
+                            currentFilesPath: data.files_path,
+                            currentFavoritesPath: history.state.currentFavoritesPath,
+                            currentFilesUploadPath: data.files_upload_path,
+                            currentFilesystem: data.filesystem,
+                            currentFilenames: Array.from(data.files, x => x.name)
+                        }, data.name, data.url);
+                    }
+                    this.updateGlobus();
+                }
+            })
+            .finally(() => {
+                //TODO: after processing is available via ActiveJobs merge
+                // if(show_processing_indicator)
+                //   table.processing(false)
+            });
+    } 
 }
