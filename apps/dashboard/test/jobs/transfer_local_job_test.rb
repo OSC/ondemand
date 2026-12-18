@@ -1,4 +1,5 @@
 require 'test_helper'
+require 'minitest/mock'
 
 class TransferLocalJobTest < ActiveJob::TestCase
   # Override test.rb's AsyncAdapter so enqueueing cannot start a copy.
@@ -25,6 +26,94 @@ class TransferLocalJobTest < ActiveJob::TestCase
       assert_equal 0, transfer.exit_status, "job exited with error #{transfer.errors.full_messages}"
       assert FileUtils.compare_file(testfile, destfile), "file was not copied"
       assert_equal 100, transfer.percent
+    end
+  end
+
+  test 'copy rejects destinations inside the source, including symlinked ancestors' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('src')
+      nested = src.join('nested').tap(&:mkpath)
+      link = root.join('link').tap { |path| path.make_symlink(nested) }
+
+      [src, nested, link].each do |parent|
+        missing_parent = parent.join('missing')
+        dest = missing_parent.join('copy')
+        transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+        expected = I18n.t('dashboard.files_copy_into_itself', source: src.to_s, destination: dest.to_s, raise: true)
+        transfer.expects(:copy_contains_directory?).never
+        refute transfer.valid?
+        assert_equal [expected], transfer.errors[:files]
+
+        transfer.errors.clear
+        transfer.perform
+
+        refute transfer.success?
+        assert_equal [expected], transfer.errors[:copy]
+        refute_predicate missing_parent, :exist?
+      end
+    end
+  end
+
+  test 'copy rejects an invalid entry in a batch and completes the other entries' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('src').tap(&:mkpath)
+      invalid_dest = src.join('copy')
+      file = root.join('file').tap { |path| path.write('data') }
+      valid_dest = root.join('copy')
+      files = { src.to_s => invalid_dest.to_s, file.to_s => valid_dest.to_s }
+      transfer = PosixTransfer.build(action: 'cp', files: files)
+
+      assert transfer.valid?, transfer.errors.full_messages.join(', ')
+      transfer.perform
+
+      refute transfer.success?
+      expected = I18n.t('dashboard.files_copy_into_itself', source: src.to_s, destination: invalid_dest.to_s, raise: true)
+      assert_equal [expected], transfer.errors[:copy]
+      refute_predicate invalid_dest, :exist?
+      assert_equal 'data', valid_dest.read
+    end
+  end
+
+  test 'copy rejects a destination ancestor with the identity of the source or a source descendant' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('src')
+      nested = src.join('.hidden', 'nested').tap(&:mkpath)
+      mount = root.join('mount').tap(&:mkpath)
+      dest = mount.join('missing', 'copy')
+      real_stat = File.method(:stat)
+
+      [src, nested].each do |aliased_dir|
+        transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+        aliased_stat = aliased_dir.stat
+        # Simulate the directory identity exposed through a bind mount.
+        stat = ->(path) { path.to_s == mount.to_s ? aliased_stat : real_stat.call(path) }
+        File.stub(:stat, stat) { transfer.perform }
+
+        refute transfer.success?
+        expected = I18n.t('dashboard.files_copy_into_itself', source: src.to_s, destination: dest.to_s, raise: true)
+        assert_equal [expected], transfer.errors[:copy]
+        assert_empty mount.children
+      end
+    end
+  end
+
+  test 'copy of a directory symlink into its target copies just the link' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      target = root.join('target').tap(&:mkpath)
+      src = root.join('link').tap { |path| path.make_symlink(target) }
+      dest = target.join('link')
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+
+      assert transfer.valid?, transfer.errors.full_messages.join(', ')
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.join(', ')
+      assert_equal [dest], target.children
+      assert_equal src.readlink, dest.readlink
     end
   end
 
@@ -70,7 +159,7 @@ class TransferLocalJobTest < ActiveJob::TestCase
 
         err_message = transfer.errors.full_messages[0]
 
-        assert_equal("Copy Permission denied @ rb_dir_s_empty_p - #{dir}/foo/bar", err_message)
+        assert_match(%r{Copy Permission denied.*#{Regexp.escape(dir)}/foo/bar}, err_message)
       ensure
         FileUtils.chmod 0755, File.join(dir, 'foo/bar')
 
