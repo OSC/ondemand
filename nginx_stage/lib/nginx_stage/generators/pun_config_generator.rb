@@ -169,22 +169,20 @@ module NginxStage
 
 
     private
-      def with_pun_start_lock
-        lock_path = "#{NginxStage.pun_config_path(user: user)}.lock"
-        FileUtils.mkdir_p File.dirname(lock_path)
-
-        File.open(lock_path, File::RDWR | File::CREAT, 0644) do |lock|
-          lock.flock(File::LOCK_EX)
-          yield
-        end
+      def with_pun_start_lock(&block)
+        NginxStage.with_pun_start_lock(user: user, &block)
       end
 
       def pun_running?
-        return false unless File.socket?(NginxStage.pun_socket_path(user: user))
+        socket_path = NginxStage.pun_socket_path(user: user)
+        return false unless File.socket?(socket_path)
 
         PidFile.new(NginxStage.pun_pid_path(user: user)).running_process?
-      rescue MissingPidFile, InvalidPidFile
+      rescue MissingPidFile
         false
+      rescue InvalidPidFile => e
+        raise InvalidPidFile, "PUN startup blocked (#{e.message}). Verify that the PUN has stopped " \
+                              "before removing the PID file and stale socket #{socket_path}. Then retry startup."
       end
 
       # per-user NGINX config path
