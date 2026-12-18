@@ -502,10 +502,12 @@ class FilesTest < ApplicationSystemTestCase
   test 'copying symlinked files outside of allowlist' do
     Dir.mktmpdir do |dir|
       with_modified_env({ OOD_ALLOWLIST_PATH: dir }) do
+        outside_dir = Rails.root.realpath
+        outside_file = outside_dir.join('Gemfile')
         FileUtils.mkdir_p(["#{dir}/src", "#{dir}/dest"])
-        `touch #{dir}/src/real_file`
-        `ln -s /etc/passwd #{dir}/src/link`
-        `cd #{dir}/src; ln -s /var/log linked_dir`
+        FileUtils.touch("#{dir}/src/real_file")
+        File.symlink(outside_file, "#{dir}/src/link")
+        File.symlink(outside_dir, "#{dir}/src/linked_dir")
 
         visit files_url(dir)
         find('a', exact_text: 'src').ancestor('tr').find('input[type="checkbox"]').click
@@ -527,12 +529,12 @@ class FilesTest < ApplicationSystemTestCase
         # the symlink is copied as a symlink as points to the the file outside the allowlist
         sym = Pathname.new("#{dir}/dest/src/link")
         assert(sym.symlink?)
-        assert_equal('/etc/passwd', sym.realpath.to_s)
+        assert_equal(outside_file, sym.realpath)
         assert(Pathname.new("#{dir}/dest/src/real_file").file?)
 
         sym = Pathname.new("#{dir}/dest/src/linked_dir")
         assert(sym.symlink?)
-        assert_equal('/var/log', sym.realpath.to_s)
+        assert_equal(outside_dir, sym.realpath)
       end
     end
   end
@@ -656,6 +658,53 @@ class FilesTest < ApplicationSystemTestCase
       # verify app dir & single_file were actually deleted
       refute(File.exist?(src), Dir.children(dir))
       refute(File.exist?(single_file), Dir.children(dir))
+    end
+  end
+
+  test 'copy a dangling link from its row without enabling move or download' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      dest = root.join('dest').tap(&:mkdir)
+      link = root.join('broken &amp; link')
+      link.make_symlink('missing')
+      visit files_url(dir)
+      row = find('tbody span.name', exact_text: link.basename.to_s).ancestor('tr')
+      row.find('button.actions-btn').click
+      row.find('.copy-symlink').click
+      assert_selector '#clipboard-copy-to-dir'
+      assert_no_selector '#clipboard-move-to-dir'
+      find('tbody a', exact_text: 'dest').click
+      assert_current_path(files_path(dest.to_s), wait: MAX_WAIT)
+      find('#clipboard-copy-to-dir').click
+      assert_selector 'tbody span.name', exact_text: link.basename.to_s, wait: MAX_WAIT
+      assert_equal 'missing', dest.join(link.basename).readlink.to_s
+      assert_equal 'missing', link.readlink.to_s
+    end
+  end
+
+  test 'deleting a dangling symlink uses the literal name from its Files row' do
+    Dir.mktmpdir do |dir|
+      name = 'broken &amp; link'
+      link = Pathname.new(dir).join(name)
+      link.make_symlink('missing')
+      file = link.dirname.join('broken & link')
+      file.write('keep')
+
+      visit files_url(dir)
+      row = find('tbody span.name', exact_text: name).ancestor('tr')
+      assert_selector('tbody [title="Broken symbolic link"]')
+      assert row.has_selector?('input.file-select:disabled')
+      find('#select_all').click
+      assert_no_selector('tbody tr.selected .name', exact_text: name)
+
+      row.find('button.actions-btn').click
+      assert row.has_selector?('.dropdown-item', count: 2)
+      assert row.has_selector?('.copy-symlink')
+      accept_confirm("Are you sure you want to delete the files: #{name}") { row.find('.delete-file').click }
+
+      assert_no_selector('tbody .name', exact_text: name)
+      refute_predicate link, :symlink?
+      assert_equal 'keep', file.read
     end
   end
 
