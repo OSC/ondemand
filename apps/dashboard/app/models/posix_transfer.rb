@@ -164,7 +164,6 @@ class PosixTransfer < Transfer
     # TODO: probably need to preserve permissions here.
     unless File.exist?(dest_parent)
       FileUtils.mkdir_p(dest_parent)
-      inc_cp_percent
     end
 
     if src.symlink?
