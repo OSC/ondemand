@@ -522,13 +522,20 @@ class FileOps {
     return basicOpts;
   }
   
-  dataFromJsonResponse(response) {
+  dataFromJsonResponse(response, { transfer = false } = {}) {
     return new Promise((resolve, reject) => {
         const isJSON = response.headers.get('content-type')?.includes('application/json');
         Promise.resolve(response)
             .then(response => isJSON ? Promise.resolve(response) : Promise.reject(new Error(response.statusText)))
             .then(response => response.json())
-            .then(data => data.error_message ? Promise.reject(new Error(data.error_message)) : resolve(data))
+            .then(data => {
+              // A queued batch can report an item error while other items are succeeding.
+              if (data.error_message && !(transfer && typeof data.completed === 'boolean')) {
+                reject(new Error(data.error_message));
+              } else {
+                resolve(data);
+              }
+            })
             .catch((e) => reject(e))
     });
   }
@@ -601,19 +608,18 @@ class FileOps {
       }),
       headers: { 'X-CSRF-Token': csrfToken() }
     })
-    .then(response => this.dataFromJsonResponse(response))
-    .then((data) => {
-  
-      if(! data.completed){
-        // was async, gotta report on progress and start polling
+    .then(response => this.dataFromJsonResponse(response, { transfer: true }))
+    .then(data => {
+      if (!data.completed) {
         this.reportTransfer(data);
-        this.findAndUpdateTransferStatus(data);
-      } else {
-        // if(data.target_dir == history.state.currentDirectory){
-        // }
-        // this.findAndUpdateTransferStatus(data);
+      } else if (data.error_message) {
+        if (data.id) {
+          this.findAndUpdateTransferStatus(data);
+        } else {
+          OODAlertError(data.error_message);
+        }
       }
-  
+
       if(action == 'mv' || action == 'cp') {
         this.reloadTable();
         this.clearClipboard();
@@ -707,10 +713,8 @@ class FileOps {
       that.findAndUpdateTransferStatus(newdata);
 
       if(newdata.completed) {
-        if(! newdata.error_message) {
-          if(newdata.target_dir == history.state.currentDirectory) {
-            that.reloadTable();
-          }
+        if (newdata.target_dir === history.state.currentDirectory) that.reloadTable();
+        if (!newdata.error_message) {
           // 3. fade out after 5 seconds
           that.fadeOutTransferStatus(newdata)
         }
