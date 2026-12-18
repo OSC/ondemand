@@ -7,6 +7,14 @@ json.summary @transfer.to_s
 
 json.show_html_url transfer_path(@transfer.id, format: 'html') if @transfer.id
 json.show_json_url transfer_path(@transfer.id, format: 'json') if @transfer.id
+if @transfer.is_a?(PosixTransfer)
+  json.affected_dirs @transfer.affected_dirs
+  json.cancel_url transfer_path(@transfer.id, format: 'json') if @transfer.id && @transfer.cancelable?
+  json.cancellation_requested @transfer.cancellation_requested?
+end
 
-json.error_message @transfer.errors.full_messages.join("\n\n") if @transfer.errors.any?
-json.error_summary "An error occurred: #{@transfer.action_title}" if @transfer.errors.any?
+if @transfer.errors.any?
+  json.error_message @transfer.errors.full_messages.join("\n\n")
+  canceled = @transfer.is_a?(PosixTransfer) && @transfer.canceled?
+  json.error_summary canceled ? 'Transfer canceled' : "An error occurred: #{@transfer.action_title}"
+end
