@@ -220,7 +220,21 @@ class TransferLocalJobTest < ActiveJob::TestCase
     end
   end
 
-  test 'copy progress stays within 100 percent when the count omits hidden files' do
+  test 'creating a destination parent does not advance file progress' do
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, 'source')
+      destination = File.join(dir, 'missing', 'target')
+      File.write(source, 'data')
+      transfer = PosixTransfer.build(action: 'cp', files: { source => destination })
+      progress = []
+      transfer.define_singleton_method(:percent=) { |value| progress << [value, File.exist?(destination)] }
+      transfer.perform
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_equal [[100, true]], progress
+    end
+  end
+
+  test 'copy progress counts both visible and hidden files' do
     Dir.mktmpdir do |dir|
       root = Pathname.new(dir)
       source = root.join('source').tap(&:mkdir)
@@ -235,8 +249,7 @@ class TransferLocalJobTest < ActiveJob::TestCase
 
       assert transfer.success?, transfer.errors.full_messages.inspect
       assert_equal 'more', destination.join('.hidden').read
-      refute_empty progress
-      assert progress.all? { |value| value.between?(0, 100) }, progress.inspect
+      assert_equal [50, 100], progress
     end
   end
 
