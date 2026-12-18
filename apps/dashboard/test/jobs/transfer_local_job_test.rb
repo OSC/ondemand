@@ -1,4 +1,5 @@
 require 'test_helper'
+require 'minitest/mock'
 
 class TransferLocalJobTest < ActiveJob::TestCase
   # Override test.rb's AsyncAdapter so enqueueing cannot start a copy.
@@ -33,11 +34,76 @@ class TransferLocalJobTest < ActiveJob::TestCase
       destination = File.join(dir, 'target')
       File.write(source, 'original')
       File.write(destination, 'winner')
-      LocalMove.expects(:rename_exclusive).twice.raises(Errno::EXDEV).then.raises(Errno::EEXIST)
-      assert_raises(Errno::EEXIST) { LocalMove.call(source, destination) }
+      assert_raises(Errno::EEXIST) { LocalMove.send(:move_across_devices, source, destination) }
       assert_equal 'original', File.read(source)
       assert_equal 'winner', File.read(destination)
       assert_equal %w[source target], Dir.children(dir).sort
+    end
+  end
+
+  test 'a cross-device move leaves a replacement at the original name intact' do
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, 'source')
+      destination = File.join(dir, 'target')
+      File.write(source, 'original')
+      copy = FileUtils.method(:copy_entry)
+      replace = lambda do |*args|
+        copy.call(*args)
+        replacement = File.join(dir, 'replacement')
+        File.write(replacement, 'replacement')
+        File.rename(replacement, source)
+      end
+
+      FileUtils.stub(:copy_entry, replace) do
+        LocalMove.send(:move_across_devices, source, destination)
+      end
+
+      assert_equal 'replacement', File.read(source)
+      assert_equal 'original', File.read(destination)
+      assert_equal %w[source target], Dir.children(dir).sort
+    end
+  end
+
+  test 'failed cross-device rollback preserves the original and reports its location' do
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, 'source')
+      destination = File.join(dir, 'target')
+      File.write(source, 'original')
+      fail_copy = lambda do |*args|
+        replacement = File.join(dir, 'replacement')
+        File.write(replacement, 'replacement')
+        File.rename(replacement, source)
+        raise Errno::ENOSPC
+      end
+
+      error = assert_raises(IOError) do
+        FileUtils.stub(:copy_entry, fail_copy) do
+          LocalMove.send(:move_across_devices, source, destination)
+        end
+      end
+
+      recovery = Dir.glob(File.join(dir, '.ood-move-source-*', 'entry')).fetch(0)
+      assert_includes error.message, recovery
+      assert_equal 'original', File.read(recovery)
+      assert_equal 'replacement', File.read(source)
+      refute File.exist?(destination)
+    end
+  end
+
+  test 'a move to another filesystem publishes the directory and removes the claimed source' do
+    Dir.mktmpdir do |dir|
+      skip 'requires a second writable filesystem' unless File.directory?('/dev/shm') &&
+        File.writable?('/dev/shm') && File.stat('/dev/shm').dev != File.stat(dir).dev
+
+      Dir.mktmpdir('ood-test-', '/dev/shm') do |target|
+        source = Pathname.new(dir).join('source').tap(&:mkdir)
+        source.join('file').write('original')
+        destination = Pathname.new(target).join('destination')
+        LocalMove.call(source.to_s, destination.to_s)
+        assert_equal 'original', destination.join('file').read
+        assert_empty Dir.children(dir)
+        assert_equal ['destination'], Dir.children(target)
+      end
     end
   end
 
