@@ -136,9 +136,11 @@ class PosixTransfer < Transfer
     original_src = src if original_src.nil?
     new_dest = translate_cp_path(src, dest, original_src)
 
-    if src.file? || src.symlink?
+    # Predicate methods return false for a missing entry, silently skipping it.
+    stat = src.lstat
+    if stat.file? || stat.symlink?
       cp_single(src, new_dest)
-    elsif src.directory?
+    elsif stat.directory?
       empty = src.empty?
       src.each_child { |child| cp_r(child, dest, original_src) } unless empty
       FileUtils.mkdir_p(new_dest) unless new_dest.directory?
