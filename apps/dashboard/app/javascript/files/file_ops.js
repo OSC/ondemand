@@ -518,13 +518,20 @@ class FileOps {
     return basicOpts;
   }
   
-  dataFromJsonResponse(response) {
+  dataFromJsonResponse(response, { transfer = false } = {}) {
     return new Promise((resolve, reject) => {
         const isJSON = response.headers.get('content-type')?.includes('application/json');
         Promise.resolve(response)
             .then(response => isJSON ? Promise.resolve(response) : Promise.reject(new Error(response.statusText)))
             .then(response => response.json())
-            .then(data => data.error_message ? Promise.reject(new Error(data.error_message)) : resolve(data))
+            .then(data => {
+              // A queued batch can report an item error while other items are succeeding.
+              if (data.error_message && !(transfer && typeof data.completed === 'boolean')) {
+                reject(new Error(data.error_message));
+              } else {
+                resolve(data);
+              }
+            })
             .catch((e) => reject(e))
     });
   }
@@ -597,31 +604,27 @@ class FileOps {
       }),
       headers: { 'X-CSRF-Token': csrfToken() }
     })
-    .then(response => this.dataFromJsonResponse(response))
-    .then((data) => {
-  
-      if(! data.completed){
-        // was async, gotta report on progress and start polling
+    .then(response => this.dataFromJsonResponse(response, { transfer: true }))
+    .then(data => {
+      if (!data.completed) {
         this.reportTransfer(data);
-        this.findAndUpdateTransferStatus(data);
-      } else {
-        // if(data.target_dir == history.state.currentDirectory){
-        // }
-        // this.findAndUpdateTransferStatus(data);
+      } else if (data.error_message) {
+        if (data.id) {
+          this.findAndUpdateTransferStatus(data);
+        } else {
+          OODAlertError(data.error_message);
+        }
       }
-  
-      if(action == 'mv' || action == 'cp') {
-        this.reloadTable();
+
+      if (action == 'mv' || action == 'cp') {
         this.clearClipboard();
         this.updateClipboard();
       }
-
-      this.fadeOutTransferStatus(data);
       this.doneLoading();
-      this.reloadTable();
-
+      if (data.completed) {
+        this.refreshAfterTransfer(data);
+      }
     })
-    .then(() => this.doneLoading())
     .catch(e => {
       this.doneLoading();
       OODAlertError(`Error occurred when attempting to ${summary}: ${e.message}`);
@@ -650,11 +653,11 @@ class FileOps {
       if (data.error_summary) {
         html += `
           <div id="${data.id}" class="alert alert-danger alert-dismissible fade show" role="alert">
-            <b><i class="fas fa-exclamation-triangle"></i> ${data.error_summary}</b>
+            <b><i class="fas fa-exclamation-triangle"></i> ${_.escape(data.error_summary)}</b>
             <button class="btn btn-outline-dark btn-sm ms-3 collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#${data.id}-error-report" aria-expanded="false" aria-controls="${data.id}-error-report">See details</button>
             <div id="${data.id}-error-report" class="collapse">
               <div class="mt-3 card">
-                <pre class="card-body text-prewrap text-break">${data.error_message}</pre>
+                <pre class="card-body text-prewrap text-break">${_.escape(data.error_message)}</pre>
               </div>
              </div>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -663,14 +666,14 @@ class FileOps {
       } else {
         html += `
           <span class="text-${data.bootstrap_class}" id="${data.id}">
-            <b><i class="fas ${data.fa_label}"></i> ${data.summary}</b>
+            <b><i class="fas ${data.fa_label}"></i> ${_.escape(data.summary)}</b>
           </span>
         `;
       }
     } else {
       html += `
         <span class="text-${data.bootstrap_class}" id="${data.id}">
-          <b><i class="fas ${data.fa_label}"></i> ${data.summary}</b>
+          <b><i class="fas ${data.fa_label}"></i> ${_.escape(data.summary)}</b>
         </span>
       `;
     }
@@ -678,6 +681,14 @@ class FileOps {
     return html;
   };
   
+  refreshAfterTransfer(transfer) {
+    const { currentDirectory, currentFilesystem } = history.state;
+    const affected = transfer.affected_dirs
+      ? currentFilesystem === 'fs' && transfer.affected_dirs.includes(currentDirectory)
+      : transfer.target_dir === currentDirectory;
+    if (affected) this.reloadTable();
+  }
+
   poll(data) {
 
     let that = this;
@@ -686,10 +697,8 @@ class FileOps {
       that.findAndUpdateTransferStatus(newdata);
 
       if(newdata.completed) {
+        that.refreshAfterTransfer(newdata);
         if(! newdata.error_message) {
-          if(newdata.target_dir == history.state.currentDirectory) {
-            that.reloadTable();
-          }
           // 3. fade out after 5 seconds
           that.fadeOutTransferStatus(newdata)
         }
