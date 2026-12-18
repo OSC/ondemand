@@ -4,7 +4,7 @@ class PosixTransfer < Transfer
   validates_each :files do |record, _attr, files|
 
     if record.move? || record.copy?
-      conflicts = files.values.select { |f| File.exist?(f) }
+      conflicts = files.values.select { |f| File.exist?(f) || File.symlink?(f) }
       record.errors.add :files, "these files already exist: #{conflicts.join(', ')}" if conflicts.present?
 
       non_existant = files.keys.reject { |f| File.exist?(f) }
@@ -47,10 +47,10 @@ class PosixTransfer < Transfer
     if action == 'mv' && mv_to_same_device?
       @steps = files.count
     elsif copy?
-      @steps = files.keys.map do |source|
-        path = Pathname.new(source)
-        path.directory? ? Dir["#{source}/**/*"].length : 1
-      end.sum
+      @steps = files.keys.sum do |source|
+        path = copy_source(source)
+        count_copy_entries(path, root: true)
+      end
     elsif remove?
       @steps = names.size
     else
@@ -125,9 +125,10 @@ class PosixTransfer < Transfer
     @current_cp_step = 0
 
     files.each do |cp_info|
-      src = Pathname.new(cp_info[0])
+      src = copy_source(cp_info[0])
       dest = Pathname.new(cp_info[1])
 
+      reserve_copy_directory(src, dest)
       cp_r(src, dest)
     rescue => e
       Rails.logger.warn("error encountered during copy: #{e}")
@@ -135,18 +136,26 @@ class PosixTransfer < Transfer
     end
   end
 
-  def cp_r(src, dest, original_src = nil)
-    original_src = src if original_src.nil?
-    new_dest = translate_cp_path(src, dest, original_src)
+  def cp_r(src, dest, root = dest)
+    # Predicate methods silently return false when the entry has disappeared.
+    stat = src.lstat
+    if stat.symlink? || stat.file?
+      cp_single(src, dest)
+    elsif stat.directory?
+      empty = src.empty?
+      if empty || !dest.directory?
+        FileUtils.mkdir_p(dest)
+        inc_cp_percent
+      end
+      unless empty
+        Dir.each_child(src) do |name|
+          child = src.join(name)
+          # Never walk back into the newly reserved output directory.
+          raise ArgumentError, "cannot copy a directory into itself" if child.lstat.directory? && File.identical?(child, root)
 
-    if src.file? || src.symlink?
-      cp_single(src, new_dest)
-    elsif src.directory? && src.empty?
-      inc_cp_percent
-      # TODO: probably need to preserve permissions here.
-      FileUtils.mkdir_p(new_dest)
-    elsif src.directory? && !src.empty?
-      src.each_child { |child| cp_r(child, dest, original_src) }
+          cp_r(child, dest.join(name), root)
+        end
+      end
     end
   end
 
@@ -159,42 +168,19 @@ class PosixTransfer < Transfer
     end
 
     if src.symlink?
-
-      # you're symlinking a directory, but the name of the link can differ
-      # from the actual directory, so we have to ensure that the name
-      # of the new link we're making is the same name as the original
-      dest = dest.join(src.basename) if dest.directory?
-      FileUtils.symlink(src.readlink, dest)
+      File.symlink(src.readlink, dest)
     else
-      # have to get the real path, validate and copy _it_
-      # in case it's under a symlink outside of the allowlist.
-      real_src = src.realpath
-      AllowlistPolicy.default.validate!(real_src.to_s)
-      FileUtils.cp(real_src, dest)
+      copy_regular_file(src, dest)
     end
 
     inc_cp_percent
-  end
-
-  # you're copying /tmp/dir to /home/users/foo
-  # you've descended /tmp/dir down to say /tmp/dir/one/two/three/foo.txt
-  # So you want to translate the src - /tmp/dir/one/two/three/foo.txt
-  # to the destination path (dest) using relative path one/two/three/foo.txt
-  # (relative to the orginal_src which is /tmp/dir)
-  def translate_cp_path(src, dest, original_src)
-
-    # no translation needed if you're not descending into a directory
-    return dest if src == original_src
-
-    relative_path = src.to_s.gsub("#{original_src}/", '')
-    dest.join(relative_path)
   end
 
   # FIXME: copy commands are the only thing that use their own variable
   # for how many steps it's taken. We should find a way to refactor this.
   def inc_cp_percent
     @current_cp_step += 1
-    update_percent(@current_cp_step)
+    update_percent([@current_cp_step, steps].min)
   end
 
   def mv
@@ -206,5 +192,47 @@ class PosixTransfer < Transfer
     end
   rescue => e
     errors.add(:move, e.message)
+  end
+
+  private
+
+  # The root is reserved before cp_r and only advances progress when empty.
+  def count_copy_entries(path, root: false)
+    stat = path.lstat
+    return 1 if stat.symlink? || stat.file?
+    return 0 unless stat.directory?
+
+    count = root ? 0 : 1
+    Dir.each_child(path) do |name|
+      count += count_copy_entries(path.join(name))
+    end
+    [count, 1].max
+  rescue SystemCallError
+    # The worker reports the failure for this item and continues the batch.
+    1
+  end
+
+  def reserve_copy_directory(src, dest)
+    return if src.symlink? || !src.directory?
+
+    FileUtils.mkdir_p(dest.dirname)
+    Dir.mkdir(dest)
+  end
+
+  def copy_regular_file(src, dest)
+    real_src = src.realpath
+    AllowlistPolicy.default.validate!(real_src.to_s)
+    File.open(real_src, 'rb') do |input|
+      flags = File::WRONLY | File::CREAT | File::EXCL
+      File.open(dest, flags, input.stat.mode) do |output|
+        IO.copy_stream(input, output)
+      end
+    end
+  end
+
+  # A trailing slash makes lstat follow a directory link. Preserve '..'
+  # across symlinked ancestors and leave the filesystem root intact.
+  def copy_source(path)
+    Pathname.new(path.to_s.sub(%r{([^/])/+\z}, '\1'))
   end
 end
