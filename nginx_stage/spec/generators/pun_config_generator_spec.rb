@@ -40,7 +40,7 @@ describe NginxStage::PunConfigGenerator do
       allow(File).to receive(:open)
         .with(lock_path, File::RDWR | File::CREAT, 0644)
         .and_yield(lock)
-      expect(lock).to receive(:flock).with(File::LOCK_EX)
+      expect(lock).to receive(:flock).with(File::LOCK_EX).and_return(0)
       allow(generator).to receive(:pun_running?).and_return(true)
 
       expect { generator.invoke }.to raise_error(NginxStage::Error, 'Startup blocked because a PUN is already running')
@@ -118,6 +118,19 @@ describe NginxStage::PunConfigGenerator do
         .and_raise(NginxStage::MissingPidFile)
 
       expect(generator.send(:pun_running?)).to be(false)
+    end
+
+    it 'blocks startup with recovery guidance when a socket exists and its PID file is invalid' do
+      socket_path = '/var/run/ondemand-nginx/spec/passenger.sock'
+      pid_path = '/var/run/ondemand-nginx/spec/passenger.pid'
+      allow(File).to receive(:socket?).with(socket_path).and_return(true)
+      allow(NginxStage::PidFile).to receive(:new)
+        .with(pid_path).and_raise(NginxStage::InvalidPidFile, "invalid PID file: #{pid_path}")
+
+      hook = described_class.hooks.fetch(:skip_running_pun)
+      expect { generator.instance_eval(&hook) }.to raise_error(NginxStage::InvalidPidFile) do |error|
+        expect(error.message).to include(pid_path, socket_path, 'Verify that the PUN has stopped before removing')
+      end
     end
   end
 
