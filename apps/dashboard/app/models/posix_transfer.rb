@@ -18,6 +18,8 @@ class PosixTransfer < Transfer
     end
   end
 
+  validate :validate_single_copy_destination, if: :copy?
+
   class << self
     def transfers
       # all transfers stored in the Transfer class
@@ -48,8 +50,8 @@ class PosixTransfer < Transfer
       @steps = files.count
     elsif copy?
       @steps = files.keys.map do |source|
-        path = Pathname.new(source)
-        path.directory? ? Dir["#{source}/**/*"].length : 1
+        path = copy_source(source)
+        !path.symlink? && path.directory? ? Dir["#{path}/**/*"].length : 1
       end.sum
     elsif remove?
       @steps = names.size
@@ -125,9 +127,10 @@ class PosixTransfer < Transfer
     @current_cp_step = 0
 
     files.each do |cp_info|
-      src = Pathname.new(cp_info[0])
+      src = copy_source(cp_info[0])
       dest = Pathname.new(cp_info[1])
 
+      validate_copy_destination(src, dest)
       cp_r(src, dest)
     rescue => e
       Rails.logger.warn("error encountered during copy: #{e}")
@@ -206,5 +209,67 @@ class PosixTransfer < Transfer
     end
   rescue => e
     errors.add(:move, e.message)
+  end
+
+  private
+
+  # A trailing slash makes lstat follow a directory link. Preserve '..'
+  # across symlinked ancestors and leave the filesystem root intact.
+  def copy_source(path)
+    Pathname.new(path.to_s.sub(%r{([^/])/+\z}, '\1'))
+  end
+
+  def validate_single_copy_destination
+    # A batch can still copy its valid entries. The job checks those individually.
+    return if files.size != 1 || errors.any?
+
+    src, dest = files.first
+    validate_copy_destination(copy_source(src), Pathname.new(dest), scan_descendants: false)
+  rescue ArgumentError, SystemCallError => e
+    errors.add(:files, e.message)
+  end
+
+  # Reject a destination that resolves to the source or one of its descendants.
+  def validate_copy_destination(src, dest, scan_descendants: true)
+    # A symlink to a directory is copied as a single link.
+    return if src.symlink? || !src.directory?
+
+    ancestors = resolve_copy_destination(dest).ascend.filter_map do |path|
+      directory_identity(path.stat)
+    rescue Errno::ENOENT
+      nil
+    end.to_set
+    overlaps = ancestors.include?(directory_identity(src.stat))
+    overlaps ||= scan_descendants && copy_contains_directory?(src, ancestors)
+    return unless overlaps
+
+    raise ArgumentError, I18n.t('dashboard.files_copy_into_itself', source: src.to_s, destination: dest.to_s)
+  end
+
+  def copy_contains_directory?(src, identities)
+    # Inspect one entry at a time. A bind mount can expose a descendant
+    # through a separate path, but symlinks are copied without traversal.
+    Dir.each_child(src) do |name|
+      child = src.join(name)
+      stat = child.lstat
+      next unless stat.directory?
+      return true if identities.include?(directory_identity(stat))
+      return true if copy_contains_directory?(child, identities)
+    end
+    false
+  end
+
+  def directory_identity(stat)
+    [stat.dev, stat.ino]
+  end
+
+  # Resolve existing ancestors even when the destination's parents do not exist.
+  def resolve_copy_destination(path)
+    path.realdirpath
+  rescue Errno::ENOENT
+    parent = path.dirname
+    raise if parent == path
+
+    resolve_copy_destination(parent).join(path.basename)
   end
 end
