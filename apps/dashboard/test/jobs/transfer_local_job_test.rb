@@ -107,6 +107,28 @@ class TransferLocalJobTest < ActiveJob::TestCase
   end
 
 
+  test 'a source lost after counting fails the copy but still copies the next item' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      missing = root.join('missing').tap { |path| path.write('first') }
+      sibling = root.join('sibling').tap { |path| path.write('second') }
+      transfer = PosixTransfer.build(action: 'cp', files: {
+        missing.to_s => root.join('first-copy').to_s,
+        sibling.to_s => root.join('second-copy').to_s
+      })
+      assert transfer.valid?, transfer.errors.full_messages.inspect
+      assert_equal 2, transfer.steps
+      missing.unlink
+
+      transfer.perform
+
+      refute transfer.success?
+      assert_includes transfer.errors[:copy].join, missing.to_s
+      refute_predicate root.join('first-copy'), :exist?
+      assert_equal 'second', root.join('second-copy').read
+    end
+  end
+
   test "copy progress ticks once per entry and finishes at 100" do
     Dir.mktmpdir do |dir|
       src = Pathname.new(dir).join('src[1]')
