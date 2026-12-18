@@ -87,6 +87,10 @@ jQuery(function() {
     $(CONTENTID).trigger(DATATABLE_EVENTNAME.reloadTable);
   });
 
+  $(document).on('click', '.transfers-status .cancel-transfer', function (event) {
+    fileOps.cancelTransfer(event.currentTarget);
+  });
+
   $("#new-file-btn").on("click", function () {
     $(CONTENTID).trigger(EVENTNAME.newFilePrompt);
   });
@@ -127,7 +131,7 @@ jQuery(function() {
     let table = $(CONTENTID).DataTable();
     let rowId = e.currentTarget.dataset.rowIndex;
     let row = table.row(rowId).data();
-    let fileName = $($.parseHTML(row.name)).text();
+    const fileName = row.name;
 
     const eventData = {
         file: fileName,
@@ -141,7 +145,7 @@ jQuery(function() {
     let table = $(CONTENTID).DataTable();
     let rowId = e.currentTarget.dataset.rowIndex;
     let row = table.row(rowId).data();
-    let fileName = $($.parseHTML(row.name)).text();
+    const fileName = row.name;
 
     const eventData = {
         files: [fileName]
@@ -155,7 +159,7 @@ jQuery(function() {
     let table = $(CONTENTID).DataTable();
     let rowId = e.currentTarget.dataset.rowIndex;
     let row = table.row(rowId).data();
-    let fileName = $($.parseHTML(row.name)).text();
+    const fileName = row.name;
 
     const eventData = {
       file: fileName
@@ -255,7 +259,6 @@ jQuery(function() {
 
 class FileOps {
   _timeout = 2000;
-  _failures = 0;
   // this seems to not be used anywhere?
   _filesPath = history.state.currentFilesPath;
 
@@ -447,8 +450,7 @@ class FileOps {
   }
 
   downloadDirectory(file) {
-    let filename = $($.parseHTML(file.name)).text(),
-        canDownloadReq = `${history.state.currentDirectoryUrl}/${encodeURIComponent(filename)}?can_download=${Date.now().toString()}`
+    const canDownloadReq = `${history.state.currentDirectoryUrl}/${encodeURIComponent(file.name)}?can_download=${Date.now().toString()}`;
 
     this.showSwalLoading('preparing to download directory: ' + file.name);
   
@@ -480,8 +482,7 @@ class FileOps {
     // creating the temporary iframe is exactly what the CloudCmd does
     // so this just repeats the status quo
   
-    let filename = $($.parseHTML(file.name)).text(),
-        baseUrl = `${history.state.currentDirectoryUrl}/${encodeURIComponent(filename)}`,
+    let baseUrl = `${history.state.currentDirectoryUrl}/${encodeURIComponent(file.name)}`,
         downloadUrl = `${baseUrl}?download=${Date.now().toString()}`,
         iframe = document.createElement('iframe'),
         TIME = 30 * 1000;
@@ -518,13 +519,20 @@ class FileOps {
     return basicOpts;
   }
   
-  dataFromJsonResponse(response) {
+  dataFromJsonResponse(response, { transfer = false } = {}) {
     return new Promise((resolve, reject) => {
         const isJSON = response.headers.get('content-type')?.includes('application/json');
         Promise.resolve(response)
             .then(response => isJSON ? Promise.resolve(response) : Promise.reject(new Error(response.statusText)))
             .then(response => response.json())
-            .then(data => data.error_message ? Promise.reject(new Error(data.error_message)) : resolve(data))
+            .then(data => {
+              // A queued batch can report an item error while other items are succeeding.
+              if (data.error_message && !(transfer && typeof data.completed === 'boolean')) {
+                reject(new Error(data.error_message));
+              } else {
+                resolve(data);
+              }
+            })
             .catch((e) => reject(e))
     });
   }
@@ -583,7 +591,6 @@ class FileOps {
 
   transferFiles(files, action, summary, from_fs, to_fs){
 
-    this._failures = 0;
 
     this.showSwalLoading(_.startCase(summary));
   
@@ -597,31 +604,27 @@ class FileOps {
       }),
       headers: { 'X-CSRF-Token': csrfToken() }
     })
-    .then(response => this.dataFromJsonResponse(response))
-    .then((data) => {
-  
-      if(! data.completed){
-        // was async, gotta report on progress and start polling
+    .then(response => this.dataFromJsonResponse(response, { transfer: true }))
+    .then(data => {
+      if (!data.completed) {
         this.reportTransfer(data);
-        this.findAndUpdateTransferStatus(data);
-      } else {
-        // if(data.target_dir == history.state.currentDirectory){
-        // }
-        // this.findAndUpdateTransferStatus(data);
+      } else if (data.error_message) {
+        if (data.id) {
+          this.findAndUpdateTransferStatus(data);
+        } else {
+          OODAlertError(data.error_message);
+        }
       }
-  
-      if(action == 'mv' || action == 'cp') {
-        this.reloadTable();
+
+      if (action == 'mv' || action == 'cp') {
         this.clearClipboard();
         this.updateClipboard();
       }
-
-      this.fadeOutTransferStatus(data);
       this.doneLoading();
-      this.reloadTable();
-
+      if (data.completed) {
+        $(CONTENTID).trigger(DATATABLE_EVENTNAME.transferCompleted, data);
+      }
     })
-    .then(() => this.doneLoading())
     .catch(e => {
       this.doneLoading();
       OODAlertError(`Error occurred when attempting to ${summary}: ${e.message}`);
@@ -643,6 +646,19 @@ class FileOps {
     $(id).fadeOut(4000);
   }
 
+  async cancelTransfer(button) {
+    button.disabled = true;
+    try {
+      const response = await fetch(button.dataset.cancelUrl, this.jsonRequestOptions('DELETE'));
+      if (!response.ok) {
+        throw new Error(response.statusText);
+      }
+    } catch (error) {
+      button.disabled = false;
+      OODAlertError(`Could not cancel the transfer: ${error.message}`);
+    }
+  }
+
   reportTransferTemplate(data) {
     let html = '';
     
@@ -650,11 +666,11 @@ class FileOps {
       if (data.error_summary) {
         html += `
           <div id="${data.id}" class="alert alert-danger alert-dismissible fade show" role="alert">
-            <b><i class="fas fa-exclamation-triangle"></i> ${data.error_summary}</b>
+            <b><i class="fas fa-exclamation-triangle"></i> ${_.escape(data.error_summary)}</b>
             <button class="btn btn-outline-dark btn-sm ms-3 collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#${data.id}-error-report" aria-expanded="false" aria-controls="${data.id}-error-report">See details</button>
             <div id="${data.id}-error-report" class="collapse">
               <div class="mt-3 card">
-                <pre class="card-body text-prewrap text-break">${data.error_message}</pre>
+                <pre class="card-body text-prewrap text-break">${_.escape(data.error_message)}</pre>
               </div>
              </div>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -663,14 +679,18 @@ class FileOps {
       } else {
         html += `
           <span class="text-${data.bootstrap_class}" id="${data.id}">
-            <b><i class="fas ${data.fa_label}"></i> ${data.summary}</b>
+            <b><i class="fas ${data.fa_label}"></i> ${_.escape(data.summary)}</b>
           </span>
         `;
       }
     } else {
+      const summary = data.cancellation_requested ? 'Canceling transfer…' : data.summary;
+      const cancelButton = data.cancel_url ?
+        `<button class="btn btn-outline-secondary btn-sm ms-2 cancel-transfer" type="button" data-cancel-url="${data.cancel_url}">Cancel</button>` :
+        '';
       html += `
         <span class="text-${data.bootstrap_class}" id="${data.id}">
-          <b><i class="fas ${data.fa_label}"></i> ${data.summary}</b>
+          <b><i class="fas ${data.fa_label}"></i> ${_.escape(summary)}</b>${cancelButton}
         </span>
       `;
     }
@@ -678,39 +698,27 @@ class FileOps {
     return html;
   };
   
-  poll(data) {
+  poll(data, failures = 0) {
+    $.getJSON(data.show_json_url, (newdata) => {
+      this.findAndUpdateTransferStatus(newdata);
 
-    let that = this;
-
-    $.getJSON(data.show_json_url, function (newdata) {
-      that.findAndUpdateTransferStatus(newdata);
-
-      if(newdata.completed) {
-        if(! newdata.error_message) {
-          if(newdata.target_dir == history.state.currentDirectory) {
-            that.reloadTable();
-          }
-          // 3. fade out after 5 seconds
-          that.fadeOutTransferStatus(newdata)
+      if (newdata.completed) {
+        $(CONTENTID).trigger(DATATABLE_EVENTNAME.transferCompleted, newdata);
+        if (!newdata.error_message) {
+          this.fadeOutTransferStatus(newdata);
         }
       } else {
-        // not completed yet, so poll again
-        setTimeout(function() {
-          that.poll(data);
-        }, that._timeout);
+        // Each transfer gets a fresh retry budget after a successful poll.
+        setTimeout(() => this.poll(data), this._timeout);
       }
-    }).fail(function() {
-      if (that._failures >= 3) {
+    }).fail(() => {
+      if (failures >= 3) {
         OODAlertError('Operation may not have happened. Failed to retrieve file operation status.');
       } else {
-        setTimeout(function(){
-          that._failures++;
-          that.poll(data);
-        }, that._timeout);
+        setTimeout(() => this.poll(data, failures + 1), this._timeout);
       }
     });
   }
-  
 
   reportTransfer(data) {
     // 1. add the transfer label
