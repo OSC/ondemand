@@ -1,5 +1,6 @@
 # PosixFile is a class representing a file on a local file system.
 class PosixFile
+  include FilePermissions
 
   attr_reader :path, :stat
 
@@ -69,12 +70,9 @@ class PosixFile
       owner:        PosixFile.username_from_cache(stat.uid),
       mode:         stat.mode,
       dev:          stat.dev,
-      downloadable: downloadable?
+      downloadable: listing_downloadable?,
+      editable:     editable?
     }
-  end
-
-  def downloadable?
-    Configuration.download_enabled? && (directory? || file?) && readable?
   end
 
   def human_size
@@ -134,7 +132,8 @@ class PosixFile
     valid
   end
 
-  def editable?
+  # Low-level writable check used by FilePermissions#editable!.
+  def writable_file?
     path.file? && path.readable? && path.writable?
   end
 
