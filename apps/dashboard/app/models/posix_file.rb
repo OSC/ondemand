@@ -107,9 +107,11 @@ class PosixFile
   end
 
   def ls
-    path.each_child.filter_map do |child_path|
-      PosixFile.new(child_path).listing_entry
-    end.sort_by { |p| [ p[:directory] ? 0 : 1, p[:name] ] }
+    path.each_child.map do |child_path|
+      PosixFile.new(child_path)
+    end.select(&:valid?)
+        .map(&:to_h)
+        .sort_by { |p| [ p[:directory] ? 0 : 1, p[:name] ] }
   end
 
   def valid?
@@ -243,46 +245,5 @@ class PosixFile
   # allow implicit conversion to String
   def to_str
     to_s
-  end
-
-  def allowed_dangling_symlink?
-    dangling_symlink? && valid_encoding? && dangling_symlink_allowed?
-  end
-
-  protected
-
-  def listing_entry
-    return to_h if valid?
-    return unless allowed_dangling_symlink?
-
-    to_h.merge(dangling_symlink: true, directory: false, downloadable: false)
-  rescue Errno::ENOENT, Errno::ENOTDIR
-    # An entry or its target can disappear after the existence check.
-    nil
-  end
-
-  private
-
-  def dangling_symlink_allowed?
-    policy = AllowlistPolicy.default
-    parent = path.dirname.realpath
-    target = path.readlink
-    return false unless target.to_s.valid_encoding?
-
-    policy.permitted?(parent) && policy.permitted?(parent.join(target))
-  rescue SystemCallError
-    false
-  end
-
-  def dangling_symlink?
-    return false unless stat&.symlink?
-
-    path.stat
-    false
-  rescue Errno::ENOENT, Errno::ENOTDIR
-    true
-  rescue SystemCallError
-    # Only missing or non-directory targets are safe to classify as dangling.
-    false
   end
 end
