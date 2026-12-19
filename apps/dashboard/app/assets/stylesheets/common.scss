@@ -15,6 +15,12 @@
   color: black;
 }
 
+// about the size of the browser's own checkboxes
+.form-check-input-sm {
+  width: 0.8em;
+  height: 0.8em;
+}
+
 .sticky-footer {
   position: sticky;
   bottom: 0;

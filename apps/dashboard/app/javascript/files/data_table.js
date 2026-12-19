@@ -230,7 +230,7 @@ class DataTable {
                     orderable: false,
                     defaultContent: '<input type="checkbox">',
                     render: (data, type, row, meta) => {
-                        return `<input type='checkbox' class='form-check-input file-select' data-dl-url='${row.download_url}' aria-label="Select row">`;
+                        return `<input type='checkbox' class='form-check-input form-check-input-sm file-select' data-dl-url='${row.download_url}' aria-label="Select row">`;
                     }
                 },
                 { data: 'type', render: (data, type, row, meta) => data == 'd' ? '<span title="directory" class="fa fa-folder color-gold"><span class="sr-only">directory</span></span>' : '<span title="file" class="fa fa-file color-lightgrey"><span class="sr-only">file</span></span>' }, // type
@@ -271,8 +271,8 @@ class DataTable {
             ]
         });
 
-        $('div.dt-search').prepend(`<label style="margin-right: 20px" for="show-dotfiles"><input type="checkbox" id="show-dotfiles" class="form-check-input vertical-align-middle me-1" ${this.getShowDotFiles() ? 'checked' : ''}> Show Dotfiles</label>`)
-        $('div.dt-search').prepend(`<label style="margin-right: 14px" for="show-owner-mode"><input type="checkbox" id="show-owner-mode" class="form-check-input vertical-align-middle me-1" ${this.getShowOwnerMode() ? 'checked' : ''}> Show Owner/Mode</label>`)
+        $('div.dt-search').prepend(`<label style="margin-right: 20px" for="show-dotfiles"><input type="checkbox" id="show-dotfiles" class="form-check-input form-check-input-sm vertical-align-middle me-1" ${this.getShowDotFiles() ? 'checked' : ''}> Show Dotfiles</label>`)
+        $('div.dt-search').prepend(`<label style="margin-right: 14px" for="show-owner-mode"><input type="checkbox" id="show-owner-mode" class="form-check-input form-check-input-sm vertical-align-middle me-1" ${this.getShowOwnerMode() ? 'checked' : ''}> Show Owner/Mode</label>`)
 
         this.updateShowOwnerModeVisibility();
         this.updateGlobus();
