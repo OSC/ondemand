@@ -134,3 +134,13 @@ export function userHome() {
   const cfgData = configData();
   return cfgData['userHome'];
 }
+
+export function customizationsPath() {
+  const cfgData = configData();
+  return cfgData['customizationsPath'];
+}
+
+export function safeViewingEnabled() {
+  const cfgData = configData();
+  return cfgData['safeViewing'] === 'true';
+}
