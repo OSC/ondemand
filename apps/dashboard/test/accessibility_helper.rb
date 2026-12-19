@@ -186,6 +186,7 @@ class ActiveSupport::TestCase
 
     // form fields and progress bars. buttons and links are identified by their text or icon,
     // which are checked separately, so their borders don't need 3:1
+    // stricter than WCAG: progress bars are checked even when they show their value as text
     const COMPONENT_SELECTOR = [
       'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"])',
       'select', 'textarea', '[role="checkbox"]', '[role="radio"]', '[role="switch"]',
