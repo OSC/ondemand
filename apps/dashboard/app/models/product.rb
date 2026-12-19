@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # Similar to an OodApp in that it represents an application. It differs
 # in the view and mutation of that application. OodApps are what customers
 # interact with. Products are what app developers interact with.
@@ -7,17 +9,12 @@ class Product
 
   delegate :passenger_rack_app?, :passenger_rails_app?, :passenger_app?, :can_run_bundle_install?, to: :app
 
-  attr_accessor :name
-  attr_accessor :found
-  attr_accessor :title
-  attr_accessor :description
-  attr_accessor :icon
-  attr_accessor :git_remote
+  attr_accessor :name, :found, :title, :description, :icon, :git_remote
 
   validates :name, presence: true
   validates :name, format: {
-    with: /\A[\w-]+\z/,
-    message: "can only contain letters, digits, dash and underscore"
+    with:    /\A[\w-]+\z/,
+    message: 'can only contain letters, digits, dash and underscore'
   }
 
   validate :app_does_not_exist, on: [:create_from_git_remote]
@@ -31,14 +28,14 @@ class Product
   validate :is_git_repo, on: :show_app
 
   def app_does_not_exist
-    errors.add(:name, "already exists as an app") if !name.empty? && router.path.exist?
+    errors.add(:name, 'already exists as an app') if !name.empty? && router.path.exist?
   end
 
   def manifest_is_valid
     manifest = app.manifest
 
     unless manifest.exist?
-      errors.add(:base, "Manifest is missing, add a title and description to fix this")
+      errors.add(:base, 'Manifest is missing, add a title and description to fix this')
       return
     end
 
@@ -47,21 +44,27 @@ class Product
     if manifest.errors.any?
       manifest.errors.full_messages.each { |msg| errors.add(:base, msg) }
     else
-      errors.add(:base, "Manifest is corrupt, please edit the <code>manifest.yml</code> to fix this")
+      errors.add(:base, 'Manifest is corrupt, please edit the <code>manifest.yml</code> to fix this')
     end
   end
 
   def gems_are_valid
     if !gemfile.exist?
-      errors.add(:base, "App is missing <code>Gemfile</code>")
+      errors.add(:base, 'App is missing <code>Gemfile</code>')
     elsif !gemfile_lock.exist?
-      errors.add(:base, "App is missing <code>Gemfile.lock</code>, please run <strong>Bundle Install</strong>")
+      errors.add(:base, 'App is missing <code>Gemfile.lock</code>, please run <strong>Bundle Install</strong>')
     elsif !gems_installed?
-      errors.add(:base, "Install missing gems with <strong>Bundle Install</strong>")
+      errors.add(:base, 'Install missing gems with <strong>Bundle Install</strong>')
     elsif passenger_rails_app?
-      errors.add(:base, "Gemfile missing <code>rails_12factor</code> gem") unless gemfile_specs.detect {|s| s.name == "rails_12factor"}
-      errors.add(:base, "Gemfile missing <code>dotenv-rails</code> gem") unless gemfile_specs.detect {|s| s.name == "dotenv-rails"}
-      errors.add(:base, "Gemfile missing <code>ood_appkit</code> gem") unless gemfile_specs.detect {|s| s.name == "ood_appkit"}
+      errors.add(:base, 'Gemfile missing <code>rails_12factor</code> gem') unless gemfile_specs.detect do |s|
+        s.name == 'rails_12factor'
+      end
+      errors.add(:base, 'Gemfile missing <code>dotenv-rails</code> gem') unless gemfile_specs.detect do |s|
+        s.name == 'dotenv-rails'
+      end
+      errors.add(:base, 'Gemfile missing <code>ood_appkit</code> gem') unless gemfile_specs.detect do |s|
+        s.name == 'ood_appkit'
+      end
     end
   end
 
@@ -69,14 +72,14 @@ class Product
     Dir.chdir(router.path) do
       Bundler.with_unbundled_env do
         ENV['BUNDLE_USER_CONFIG'] = '/dev/null'
-        _, s = Open3.capture2e("bundle", "check")
+        _, s = Open3.capture2e('bundle', 'check')
         s.success?
       end
     end
   end
 
   def is_git_repo
-    errors.add(:base, "Not a valid git repo") unless git_repo?
+    errors.add(:base, 'Not a valid git repo') unless git_repo?
   end
 
   class NotFound < StandardError; end
@@ -91,7 +94,8 @@ class Product
 
     def build(arguments = {})
       type = arguments.delete(:type)
-      raise ArgumentError, "Need to specify type of product" unless type
+      raise ArgumentError, 'Need to specify type of product' unless type
+
       product_types[type].new arguments
     end
 
@@ -121,7 +125,7 @@ class Product
   end
 
   def gemfile
-    router.path.join("Gemfile")
+    router.path.join('Gemfile')
   end
 
   def persisted?
@@ -132,19 +136,19 @@ class Product
     !persisted?
   end
 
-  def initialize(attributes={})
+  def initialize(attributes = {})
     super
     @found ||= false
-    if persisted?
-      @title ||= app.title
-      @description ||= app.manifest.description
-      @icon ||= app.manifest.icon
-      @git_remote ||= get_git_remote
-    end
+    return unless persisted?
+
+    @title ||= app.title
+    @description ||= app.manifest.description
+    @icon ||= app.manifest.icon
+    @git_remote ||= get_git_remote
   end
 
   def create_from_git_remote(reset_git: false)
-    if self.valid?(:create_from_git_remote)
+    if valid?(:create_from_git_remote)
       target = router.path
       target.mkpath
       unless clone_git_repo(target)
@@ -154,11 +158,11 @@ class Product
 
       # protect shared apps from access by default
       # if permissions are being used
-      FileUtils.chmod 0750, target if permissions?
+      FileUtils.chmod 0o750, target if permissions?
 
       # Reset the git history and remote (make vanilla git project)
       if reset_git
-        target.join(".git").rmtree
+        target.join('.git').rmtree
         unless init_git_repo(target)
           target.rmtree if target.exist?
           return false
@@ -169,7 +173,7 @@ class Product
     else
       false
     end
-  rescue
+  rescue StandardError
     router.path.rmtree if router.path.exist?
     raise
   end
@@ -182,8 +186,9 @@ class Product
 
     add_icon_uri
 
-    if self.valid?
+    if valid?
       return false unless write_manifest
+
       set_git_remote
       true
     else
@@ -212,7 +217,7 @@ class Product
   end
 
   def git_repo?
-    router.path.join(".git", "HEAD").file?
+    router.path.join('.git', 'HEAD').file?
   end
 
   def version
@@ -229,107 +234,101 @@ class Product
 
   private
 
-    # Writes out a manifest to the router path unless the repository has been newly cloned.
-    #
-    # @return [true, false] true if the manifest is written successfully
-    def write_manifest
-      manifest = Manifest.load(app.manifest_path)
-      manifest = manifest.merge({ name: title, description: description, icon: icon })
+  # Writes out a manifest to the router path unless the repository has been newly cloned.
+  #
+  # @return [true, false] true if the manifest is written successfully
+  def write_manifest
+    manifest = Manifest.load(app.manifest_path)
+    manifest = manifest.merge({ name: title, description: description, icon: icon })
 
-      if (!title.blank? || !description.blank?) || !app.manifest_path.exist?
-        unless manifest.save(app.manifest_path)
-          message = manifest.errors[:save].first if manifest.respond_to?(:errors) && manifest.errors[:save].present?
-          errors.add(:base, message || I18n.t('dashboard.products_manifest_save_error', path: app.manifest_path.realpath))
-          return false
-        end
-      end
-      
-      true
+    if ((!title.blank? || !description.blank?) || !app.manifest_path.exist?) && !manifest.save(app.manifest_path)
+      message = manifest.errors[:save].first if manifest.respond_to?(:errors) && manifest.errors[:save].present?
+      errors.add(:base,
+                 message || I18n.t('dashboard.products_manifest_save_error', path: app.manifest_path.realpath))
+      return false
     end
 
-    def gemfile_lock
-      router.path.join("Gemfile.lock")
+    true
+  end
+
+  def gemfile_lock
+    router.path.join('Gemfile.lock')
+  end
+
+  def gemfile_specs
+    @gemfile_specs ||= Bundler::LockfileParser.new(File.read(gemfile_lock)).specs
+  end
+
+  def get_git_remote
+    Dir.chdir(router.path) do
+      o, = Open3.capture2({ 'HOME'=>'' }, 'git', 'config', '--get', 'remote.origin.url')
+      o.to_s.strip
     end
+  end
 
-    def gemfile_specs
-      @gemfile_specs ||= Bundler::LockfileParser.new(File.read(gemfile_lock)).specs
-    end
+  def set_git_remote
+    Dir.chdir(router.path) do
+      _, s = Open3.capture2({ 'HOME'=>'' }, 'git', 'config', '--get', 'remote.origin.url')
+      if s.success?
+        _, s = Open3.capture2({ 'HOME'=>'' }, 'git', 'remote', 'set-url', 'origin', git_remote)
 
-    def get_git_remote
-      Dir.chdir(router.path) do
-        o, s = Open3.capture2({'HOME'=>''}, 'git', 'config', '--get', 'remote.origin.url')
-        o.to_s.strip
-      end
-    end
-
-    def set_git_remote
-      Dir.chdir(router.path) do
-        o, s = Open3.capture2({'HOME'=>''}, 'git', 'config', '--get', 'remote.origin.url')
-        if s.success?
-          o, s = Open3.capture2({'HOME'=>''}, 'git', 'remote', 'set-url', 'origin', git_remote)
-
-          unless s.success?
-            o, s = Open3.capture2({'HOME'=>''}, 'git', 'remote', 'add', 'origin', git_remote)
-          end
-        end
+        Open3.capture2({ 'HOME'=>'' }, 'git', 'remote', 'add', 'origin', git_remote) unless s.success?
       end
     end
+  end
 
-    def init_git_repo(target)
-      o, s = Open3.capture2e({"HOME" => ""}, "git", "init", chdir: target.to_s)
-      unless s.success?
-        errors.add(:reset_git, "was unable to initialize git repository:")
-        errors.add(:reset_git_error, o)
-        Rails.logger.error(o)
-        return false
-      end
-      true
+  def init_git_repo(target)
+    o, s = Open3.capture2e({ 'HOME' => '' }, 'git', 'init', chdir: target.to_s)
+    unless s.success?
+      errors.add(:reset_git, 'was unable to initialize git repository:')
+      errors.add(:reset_git_error, o)
+      Rails.logger.error(o)
+      return false
     end
+    true
+  end
 
-    def clone_git_repo(target)
-      o, s = Open3.capture2e({"HOME" => ""}, "git", "clone", git_remote, target.to_s)
-      unless s.success?
-        errors.add(:git_remote, "was unable to be cloned:")
-        errors.add(:git_remote_error, o)
-        Rails.logger.error(o)
-        return false
-      end
-      true
+  def clone_git_repo(target)
+    o, s = Open3.capture2e({ 'HOME' => '' }, 'git', 'clone', git_remote, target.to_s)
+    unless s.success?
+      errors.add(:git_remote, 'was unable to be cloned:')
+      errors.add(:git_remote_error, o)
+      Rails.logger.error(o)
+      return false
     end
+    true
+  end
 
-
-
-    def git_describe
-      target = router.path
-      Dir.chdir(target) do
-        # get reference
-        out = `HOME="" git symbolic-ref -q HEAD 2> /dev/null`.strip
-        unless out.empty?
-          /^(refs\/heads\/)?(?<ref>.+)$/ =~ out
+  def git_describe
+    target = router.path
+    Dir.chdir(target) do
+      # get reference
+      out = `HOME="" git symbolic-ref -q HEAD 2> /dev/null`.strip
+      if out.empty?
+        out = `HOME="" git describe --tags --exact-match 2> /dev/null`.strip
+        if out.empty?
+          out = `HOME="" git describe --contains --all HEAD 2> /dev/null`.strip
+          %r{^(remotes/)?(?<ref>.+)$} =~ out
+          ref ||= `HOME="" git rev-parse --short HEAD 2> /dev/null`.strip
+          ref = "detached:#{ref}"
         else
-          out = `HOME="" git describe --tags --exact-match 2> /dev/null`.strip
-          unless out.empty?
-            ref = "tag:#{out}"
-          else
-            out = `HOME="" git describe --contains --all HEAD 2> /dev/null`.strip
-            /^(remotes\/)?(?<ref>.+)$/ =~ out
-            ref = `HOME="" git rev-parse --short HEAD 2> /dev/null`.strip unless ref
-            ref = "detached:#{ref}"
-          end
+          ref = "tag:#{out}"
         end
+      else
+        %r{^(refs/heads/)?(?<ref>.+)$} =~ out
+      end
       ref
-      end
     end
+  end
 
-    def git_status
-      files = Dir.chdir(router.path) do
-        `HOME="" git status --porcelain 2> /dev/null`.split("\n")
-      end
-      results = {}
-      results[:unstaged]  = files.select {|v| /^\s\w .+$/ =~ v}
-      results[:staged]    = files.select {|v| /^\w\s .+$/ =~ v}
-      results[:untracked] = files.select {|v| /^\?\? .+$/ =~ v}
-      results
+  def git_status
+    files = Dir.chdir(router.path) do
+      `HOME="" git status --porcelain 2> /dev/null`.split("\n")
     end
-
+    results = {}
+    results[:unstaged]  = files.select { |v| /^\s\w .+$/ =~ v }
+    results[:staged]    = files.select { |v| /^\w\s .+$/ =~ v }
+    results[:untracked] = files.select { |v| /^\?\? .+$/ =~ v }
+    results
+  end
 end
