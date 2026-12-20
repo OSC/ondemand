@@ -10,6 +10,8 @@ Rails.application.config.after_initialize do
       next unless launcher.editable?
 
       launcher.migrate_bc_num_nodes_to_auto_num_nodes!
+    rescue StandardError => e
+      Rails.logger.warn("Failed to migrate launcher #{launcher.id} to auto_num_nodes: #{e.class}: #{e.message}")
     end
   end
 end
