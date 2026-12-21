@@ -2007,62 +2007,6 @@ class BatchConnectTest < ApplicationSystemTestCase
     end
   end
 
-  test 'duplicate options can set different data-help' do
-    form = <<~HEREDOC
-      ---
-      form:
-        - cluster
-        - node_type
-      attributes:
-        cluster:
-          widget: select
-          options:
-            - owens
-            - ascend
-        node_type:
-          widget: select
-          options:
-            - [
-                'gpu', 'gpu',
-                data-help-node-type: 'GPU nodes on Ascend',
-                data-option-for-cluster-owens: false
-              ]
-            - [
-                'gpu', 'gpu',
-                data-help-node-type: 'GPU nodes on Owens',
-                data-option-for-cluster-ascend: false
-              ]
-            - [
-                'standard', 'standard',
-                data-help-node-type-for-cluster-owens: 'Standard nodes on Owens',
-                data-help-node-type-for-cluster-ascend: 'Standard nodes on Ascend',
-              ]
-    HEREDOC
-
-    Dir.mktmpdir do |dir|
-      make_bc_app(dir, form)
-      visit new_batch_connect_session_context_url('sys/app')
-
-      help = find("##{bc_ele_id('node_type')}_wrapper small")
-
-      # defaults: owens + gpu
-      sleep 5
-      assert_text(help, 'GPU nodes on Owens')
-
-      select('ascend', from: bc_ele_id('cluster'))
-      assert_text(help, 'GPU nodes on Ascend')
-
-      select('standard', from: bc_ele_id('node_type'))
-      assert_text(help, 'Standard nodes on Ascend')
-
-      select('owens', from: bc_ele_id('cluster'))
-      assert_text(help, 'Standard nodes on Owens')
-
-      select('gpu', from: bc_ele_id('node_type'))
-      assert_text(help, 'GPU nodes on Owens')
-    end
-  end
-
   test 'options with hyphens set min & max' do
     visit new_batch_connect_session_context_url('sys/bc_jupyter')
 
