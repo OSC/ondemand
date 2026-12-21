@@ -7,7 +7,8 @@ class UserCustomization
   attr_reader :custom_files_favorites, :custom_locale
 
   class << self
-    # supported actions modify customization in a clear way, and raise if they fail
+    # A list of methods that the controller will allow to be called from update_customization_path
+    # Every supported action modifies customization in a clear way, and raises if it fails
     def supported_actions
       [:add_files_favorite, :delete_files_favorite, :rename_files_favorite, :set_locale].freeze
     end
