@@ -213,7 +213,7 @@ module NginxStage
     FileUtils.mkdir_p File.dirname(lock_path)
 
     File.open(lock_path, File::RDWR | File::CREAT, 0644) do |lock|
-      raise IOError, "cannot acquire PUN lock #{lock_path}" unless lock.flock(File::LOCK_EX)
+      lock.flock(File::LOCK_EX)
       yield
     end
   end
