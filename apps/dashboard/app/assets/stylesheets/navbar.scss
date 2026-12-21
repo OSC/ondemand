@@ -32,7 +32,7 @@
     background-color: #3b3d3f;
   }
 
-  @media (max-width: 767px) {
+  @include media-breakpoint-down(md) {
     .navbar-inverse .navbar-nav .open .dropdown-menu > .dropdown-header {
       border-color: #3b3d3f;
     }
@@ -68,7 +68,7 @@
   }
 
 
-  @media (min-width: 768px) {
+  @include media-breakpoint-up(md) {
     .navbar-nav > li > a {
       padding-top: 0px;
       padding-bottom: 0px;
