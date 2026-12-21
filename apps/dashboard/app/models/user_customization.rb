@@ -42,9 +42,10 @@ class UserCustomization
   def initialize
     @custom_files_favorites ||= user_settings[:files_favorites].to_a
 
-    begin
-      set_locale(user_settings[:locale].to_s)
-    rescue StandardError
+    locale_setting = user_settings[:locale].to_s
+    if validate_locale?(locale_setting)
+      @custom_locale = locale_setting
+    else
       # clear out an invalid selection, but don't write nil if empty
       update_locale(nil) unless user_settings[:locale].nil?
     end
@@ -109,5 +110,12 @@ class UserCustomization
     end
 
     raise reason if reason
+  end
+
+  def validate_locale?(locale)
+    validate_locale!(locale)
+    true
+  rescue StandardError
+    false
   end
 end

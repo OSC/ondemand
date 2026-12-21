@@ -310,6 +310,27 @@ class UserCustomizationTest < ApplicationSystemTestCase
     end
   end
 
+  test 'removes an invalid locale selection when initialized' do
+    Dir.mktmpdir do |dir|
+      settings_file = File.join(dir, '.user_settings.txt')
+      # Sometimes an admin may remove support for a locale, leaving a user with an invalid saved selection
+      File.write(settings_file, { 'locale' => 'de' }.to_yaml)
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
+        init_locales
+        reset_customization
+        
+        assert_equal({'locale' => nil}.to_yaml, File.read(settings_file))
+        visit('/')
+        # With the invalid selection cleared, the user sees the configured default
+        find('#locale_switcher', text: 'FR-CA').click
+        assert_selector('a.dropdown-toggle.show', text: 'FR-CA') #I18n.t('dashboard.nav_help_title')
+        # check that all available locales show and configured locale is the selected default
+        assert_selector('button.dropdown-item', count: 3)
+        assert_selector('button.dropdown-item[title="Français canadien"] i.fa-check') 
+      end
+    end
+  end
+
   test 'does not render menu when only one locale is available' do
     # Three cases for this, when supported_locales is single, invalid, or missing
     ['en', ':', ''].each do |value|
