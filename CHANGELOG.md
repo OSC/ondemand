@@ -16,6 +16,12 @@ Changes are grouped by type:
 
 
 ## [Unreleased]
+Fix saved settings with slashes in the name (#6302)\
+Lint a random file (#6296)\
+Update Changelog (#6282)\
+Fix saved settings with names containing periods (#5963)\
+Lint a random file (#6277)\
+use the correct label for job_composer label automation (#6121)
 
 ### Added
 - Batch Connect app sidebar menus are now collapsible in [5321](https://github.com/OSC/ondemand/pull/5321).
