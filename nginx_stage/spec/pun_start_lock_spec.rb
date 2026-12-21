@@ -12,11 +12,11 @@ RSpec.describe NginxStage, '.with_pun_start_lock' do
       File.open("#{config}.lock", File::RDWR | File::CREAT, 0o644) do |other|
         expect do
           NginxStage.with_pun_start_lock(user: 'user') do
-            expect(other.flock(File::LOCK_EX | File::LOCK_NB)).to be(false)
+            expect(other.flock(File::LOCK_SH | File::LOCK_NB)).to be(false)
             raise 'failure'
           end
         end.to raise_error('failure')
-        expect(other.flock(File::LOCK_EX | File::LOCK_NB)).to be(0)
+        expect(other.flock(File::LOCK_SH | File::LOCK_NB)).to be(0)
       end
     end
   end
