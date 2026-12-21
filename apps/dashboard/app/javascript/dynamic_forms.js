@@ -112,7 +112,7 @@ function snakeCaseWords(str) {
   // find all the capital case words and if none are found, we'll just basically
   // return the same string.
   const rex = /([A-Z]{1}[a-z]*[0-9]*)|([^-_]+)/g;
-  const words = str.match(rex);
+  const words = String(str).match(rex);
 
   // filter out empty matches to avoid having a _ at the end.
   return words.filter(word => word != '').map(word => word.toLowerCase()).join('_');
@@ -152,7 +152,7 @@ function makeChangeHandlers(prefix){
           // it has no attr, data, show or hide methods so we have to query
           // for it again
           let data = $(`${optionSearch}`).filter(function() {
-            return (this.value === opt.value);
+            return (this.index === opt.index);
           }).data();
           let keys = Object.keys(data).sort();
           if(keys.length !== 0) {
@@ -164,7 +164,7 @@ function makeChangeHandlers(prefix){
                 let token = key.replace(/^exclusiveOptionFor/, '');
                 addExclusiveOptionForHandler(idFromToken(token), element['id']);
               } else if(key.startsWith('max') || key.startsWith('min')) {
-                addMinMaxForHandler(element['id'], opt.value, key, data[key]);
+                addMinMaxForHandler(element['id'], opt.index, key, data[key]);
               } else if(key.startsWith('set')) {
                 addSetHandler(element['id'], opt.value, key, data[key]);
               } else if(key.startsWith('hide')) {
@@ -174,7 +174,7 @@ function makeChangeHandlers(prefix){
               } else if(key.startsWith('alias')) {
                 cacheAliases(element['id']);
               } else if(key.startsWith('help')) {
-                addHelpHandler(element['id'], opt.value, key, data[key]);
+                addHelpHandler(element['id'], opt.index, key, data[key]);
               }
             });
           }
@@ -295,7 +295,7 @@ function addHelpHandler(subjectId, option, key, configValue) {
   const lookupKey = `${subjectId}_${objectId}`;
   if(helpLookup[lookupKey] === undefined) helpLookup[lookupKey] = new Table(subjectId, secondDimId);
   const table = helpLookup[lookupKey];
-  table.put(option, secondDimValue, configValue);
+  table.put(String(option), secondDimValue, configValue);
 
   let cacheKey = `${objectId}_${subjectId}_${secondDimId}`;
   if(!helpHandlerCache.includes(cacheKey)) {
@@ -348,11 +348,11 @@ function captureDefaultHelp(changeId) {
   // in the example of cluster & node_type, either element can trigger a change
   // so let's figure out the axis' based on the change element's id.
   if(event.target['id'] == table.x) {
-    x = snakeCaseWords(event.target.value);
+    x = String(event.target.selectedIndex);
     y = snakeCaseWords($(`#${otherId}`).val());
   } else {
     y = snakeCaseWords(event.target.value);
-    x = snakeCaseWords($(`#${otherId}`).val());
+    x = String($(`#${otherId} option:selected`).index());
   }
 
   return table.get(x, y);
@@ -417,7 +417,7 @@ function addMinMaxForHandler(subjectId, option, key,  configValue) {
   const lookupKey = `${subjectId}_${objectId}`;
   if(minMaxLookup[lookupKey] === undefined) minMaxLookup[lookupKey] = new Table(subjectId, secondDimId);
   const table = minMaxLookup[lookupKey];
-  table.put(option, secondDimValue, {[minOrMax(key)] : configValue });
+  table.put(String(option), secondDimValue, {[minOrMax(key)] : configValue });
 
   let cacheKey = `${objectId}_${subjectId}_${secondDimId}`;
   if(!minMaxHandlerCache.includes(cacheKey)) {
