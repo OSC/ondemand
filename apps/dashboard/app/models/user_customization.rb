@@ -24,9 +24,7 @@ class UserCustomization
     end
 
     def locale
-      instance.custom_locale.tap do |custom|
-        return Configuration.locale.to_s if custom.nil?
-      end
+      instance.custom_locale.nil? ? Configuration.locale.to_s : instance.custom_locale
     end
 
     private
