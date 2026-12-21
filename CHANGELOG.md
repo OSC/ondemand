@@ -129,6 +129,8 @@ Changes are grouped by type:
 - A valid option (or blank) is now selected after all options were hidden in dynamic form JS in [6256](https://github.com/OSC/ondemand/pull/6256).
 - Errors in the files app with very long paths no longer overflow horizontally in [6111](https://github.com/OSC/ondemand/pull/6111).
 - Very long directory paths no longer overflow the breadcrumbs horizontally in the files app in [6251](https://github.com/OSC/ondemand/pull/6251).
+- Saved settings can use periods and slashes in [5963](https://github.com/OSC/ondemand/pull/5963) and
+  [6302](https://github.com/OSC/ondemand/pull/6302) respectively.
 
 ### Changed
 - Packages no longer depend on rclone in [5436](https://github.com/OSC/ondemand/pull/5436).
