@@ -271,8 +271,8 @@ class DataTable {
             ]
         });
 
-        $('div.dt-search').prepend(`<label style="margin-right: 20px" for="show-dotfiles"><input type="checkbox" id="show-dotfiles" class="form-check-input form-check-input-sm vertical-align-middle me-1" ${this.getShowDotFiles() ? 'checked' : ''}> Show Dotfiles</label>`)
-        $('div.dt-search').prepend(`<label style="margin-right: 14px" for="show-owner-mode"><input type="checkbox" id="show-owner-mode" class="form-check-input form-check-input-sm vertical-align-middle me-1" ${this.getShowOwnerMode() ? 'checked' : ''}> Show Owner/Mode</label>`)
+        $('div.dt-search').prepend(`<label style="margin-right: 20px" for="show-dotfiles"><input type="checkbox" id="show-dotfiles" class="form-check-input form-check-input-sm me-1" ${this.getShowDotFiles() ? 'checked' : ''}> Show Dotfiles</label>`)
+        $('div.dt-search').prepend(`<label style="margin-right: 14px" for="show-owner-mode"><input type="checkbox" id="show-owner-mode" class="form-check-input form-check-input-sm me-1" ${this.getShowOwnerMode() ? 'checked' : ''}> Show Owner/Mode</label>`)
 
         this.updateShowOwnerModeVisibility();
         this.updateGlobus();
