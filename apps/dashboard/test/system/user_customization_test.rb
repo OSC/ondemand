@@ -3,8 +3,26 @@
 require 'application_system_test_case'
 
 class UserCustomizationTest < ApplicationSystemTestCase
+  def setup
+    @config_load_path = Rails.application.config.i18n.load_path.dup
+    @i18n_load_path = I18n.load_path.dup
+    @config_default_locale = Rails.application.config.i18n.default_locale
+
+    init_locales
+    reset_customization
+  end
+
   def teardown
+    Rails.application.config.i18n.load_path = @config_load_path
+    Rails.application.config.i18n.default_locale = @config_default_locale
+    I18n.load_path = @i18n_load_path
+    I18n.reload!
     Singleton.__init__(UserCustomization)
+  end
+
+  def reset_customization
+    @customization = UserCustomization.send(:new)
+    UserCustomization.stubs(:instance).returns(@customization)
   end
 
   def stub_system_favorites(dir)
@@ -29,7 +47,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       stub_system_favorites(dir)
       settings_file = File.join(dir, '.user_settings.txt')
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         visit files_url(Rails.root.to_s)
         tr = find('a', exact_text: 'config').ancestor('tr')
         tr.find('button.dropdown-toggle').click
@@ -83,7 +101,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       ]}.to_yaml
       File.write(settings_file, existing_yaml)
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         visit files_url('/')
         within(find('#favorites a', text: Rails.root.join('test').to_s).ancestor('div.input-group')) do
           find('a.rename-favorite').click
@@ -112,7 +130,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       ]}.to_yaml
       File.write(settings_file, existing_yaml)
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         visit files_url('/')
 
         assert_selector("#favorites li", count: 5)
@@ -141,7 +159,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       }.to_yaml)
 
       with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         original_size = page.current_window.size
 
         page.current_window.resize_to(992, 1024)
@@ -187,7 +205,7 @@ class UserCustomizationTest < ApplicationSystemTestCase
       ]}.to_yaml
       File.write(settings_file, existing_yaml)
       with_modified_env({'OOD_USER_SETTINGS_FILE' => settings_file}) do
-        Singleton.__init__(UserCustomization)
+        reset_customization
         # Can't find favorite error
         UserCustomization.instance.stubs(:find_favorite).returns(nil)
         visit files_url('/')
@@ -210,6 +228,157 @@ class UserCustomizationTest < ApplicationSystemTestCase
         end
         assert_selector('.alert-danger', text: "Failed to delete favorite with path \"#{Rails.root.join('config')}\". Custom favorites have not been updated")
         assert_equal existing_yaml, File.read(settings_file)
+      end
+    end
+  end
+
+  def locale_env(dir)
+    {'OOD_LOCALE' => 'fr-CA', 'OOD_LOCALES_ROOT' => File.join(dir, '.locales')}
+  end
+
+  # I18n.default_locale updates from OOD_LOCALE after initialization, so this re-sets it with the current env
+  def init_locales
+    I18n.default_locale = Configuration.locale
+    I18n.locale = Configuration.locale
+  end
+
+  def create_custom_locales(dir, locales = ['en', 'fr-CA', 'zh-CN'])
+    locale_root = File.join(dir, '.locales')
+    FileUtils.mkdir_p(locale_root)
+    locales.each do |locale|
+      yaml = { locale => {dashboard: {nav_user: 'Signed in as %{username}'}}}.to_yaml
+      File.write(File.join(locale_root, "#{locale}.yml"), yaml)
+    end
+    # run the initializer to pick up these new files
+    load Rails.root.join('config', 'initializers', 'locales.rb')
+    I18n.load_path |= Rails.application.config.i18n.load_path
+    I18n.reload!
+    UserCustomization.remove_instance_variable(:@supported_locales)
+  end
+
+  test 'saves selected locale when valid' do
+    Dir.mktmpdir do |dir|
+      settings_file = File.join(dir, '.user_settings.txt')
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env(dir))) do
+        create_custom_locales(dir)
+
+        visit('/')
+        # This confirms the custom styles actually get used
+        assert_selector('.nav-link', text: 'Signed in as')
+        find('#locale_switcher', text: 'FR-CA').click
+        assert_selector('a.dropdown-toggle.show', text: 'FR-CA') #I18n.t('dashboard.nav_help_title')
+        # check that all available locales show and configured locale is the selected default
+        assert_selector('button.dropdown-item', count: 3)
+        assert_selector('button.dropdown-item[title="Français canadien"] i.fa-check')
+        # select new locale
+        find('button.dropdown-item[title=English]').click
+
+        refute_selector('a.dropdown-toggle show')
+        assert_selector('.alert-success', text: 'Settings updated')
+        assert_selector('#locale_switcher', text: 'EN')
+        assert_equal({'locale' => 'en'}.to_yaml, File.read(settings_file))
+      end
+    end
+  end
+
+  test 'overrides a previously saved locale with new selection' do
+    Dir.mktmpdir do |dir|
+      settings_file = File.join(dir, '.user_settings.txt')
+      File.write(settings_file, { 'locale' => 'en' }.to_yaml)
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env(dir))) do
+        create_custom_locales(dir)
+        reset_customization
+        visit('/')
+        # This confirms the custom styles actually get used
+        assert_selector('.nav-link', text: 'Signed in as')
+        find('#locale_switcher', text: 'EN').click
+        assert_selector('a.dropdown-toggle.show', text: 'EN') #I18n.t('dashboard.nav_help_title')
+        # check that all available locales show and configured locale is the selected default
+        assert_selector('button.dropdown-item', count: 3)
+        assert_selector('button.dropdown-item[title="English"] i.fa-check')
+        # select new locale
+        find('button.dropdown-item[title="简体中文"]').click # zh-CN locale_name 
+
+        refute_selector('a.dropdown-toggle show')
+        assert_selector('.alert-success', text: '设置已更新') #I18n.t('dashboard.settings_updated')
+        assert_equal({'locale' => 'zh-CN'}.to_yaml, File.read(settings_file))
+        
+        find('#locale_switcher', text: 'ZH-CN').click
+        find('button.dropdown-item[title="English"]').click
+        refute_selector('a.dropdown-toggle show')
+        assert_selector('.alert-success', text: 'Settings updated') #I18n.t('dashboard.settings_updated')
+      end
+    end
+  end
+
+  test 'will not save a locale that is not enabled' do
+    Dir.mktmpdir do |dir|
+      settings_file = File.join(dir, '.user_settings.txt')
+      File.write(settings_file, { 'locale' => 'en' }.to_yaml)
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env(dir))) do
+        create_custom_locales(dir)
+        reset_customization
+        visit('/')
+        # This confirms the custom styles actually get used
+        assert_selector('.nav-link', text: 'Signed in as')
+        find('#locale_switcher', text: 'EN').click
+        assert_selector('a.dropdown-toggle.show', text: 'EN') #I18n.t('dashboard.nav_help_title')
+        # check that all available locales show and configured locale is the selected default
+        assert_selector('button.dropdown-item', count: 3)
+        assert_selector('button.dropdown-item[title="English"] i.fa-check')
+        # since only valid locale options are listed, we have to manipulate HTML
+        execute_script("document.querySelector('input[value=\"fr-CA\"]').value = 'de'")
+        find('button.dropdown-item[title="Français canadien"]').click # en-CA locale_name 
+
+        refute_selector('a.dropdown-toggle show')
+        message = 'Locale "de" is not approved. Please contact an administrator to enable this locale. Custom favorites have not been updated.'
+        assert_selector('.alert-danger', text: message)
+        assert_equal({'locale' => 'en'}.to_yaml, File.read(settings_file))
+      end
+    end
+  end
+
+  test 'removes an invalid locale selection when initialized' do
+    Dir.mktmpdir do |dir|
+      settings_file = File.join(dir, '.user_settings.txt')
+      # Sometimes an admin may remove support for a locale, leaving a user with an invalid saved selection
+      File.write(settings_file, { 'locale' => 'de' }.to_yaml)
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env(dir))) do
+        create_custom_locales(dir)
+        reset_customization
+        
+        assert_equal({'locale' => nil}.to_yaml, File.read(settings_file))
+        visit('/')
+        # This confirms the custom styles actually get used
+        assert_selector('.nav-link', text: 'Signed in as')
+        # With the invalid selection cleared, the user sees the configured default
+        find('#locale_switcher', text: 'FR-CA').click
+        assert_selector('a.dropdown-toggle.show', text: 'FR-CA') #I18n.t('dashboard.nav_help_title')
+        # check that all available locales show and configured locale is the selected default
+        assert_selector('button.dropdown-item', count: 3)
+        assert_selector('button.dropdown-item[title="Français canadien"] i.fa-check') 
+      end
+    end
+  end
+
+  test 'does not render menu when only one locale is available' do
+    Dir.mktmpdir do |dir|
+      settings_file = File.join(dir, '.user_settings.txt')
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env(dir))) do
+        create_custom_locales(dir, ['en'])
+        reset_customization
+
+        visit('/')
+        # This confirms the page rendered with the configured locale
+        assert_selector('.nav-link', text: 'Connecté en tant que bsingleton')
+        refute_selector('#locale_switcher')
+
+        File.write(settings_file, { 'locale' => 'en' }.to_yaml)
+        reset_customization
+
+        visit('/')
+        assert_selector('.nav-link', text: 'Signed in as')
+        refute_selector('#locale_switcher')
       end
     end
   end
