@@ -12,22 +12,8 @@ module LocalesHelper
     end
   end
 
-  # Convert a locale symbol or string into canonical BCP 47 subtag casing
-  # (e.g. :ja_JP -> "ja-JP", "fr_ca" -> "fr-CA", "zh_hans_cn" -> "zh-Hans-CN").
-  def to_bcp47(locale = I18n.locale)
-    parts = locale.to_s.strip.tr('_', '-').split('-').reject(&:empty?)
-    return 'en' if parts.empty?
-
-    parts.each_with_index.map do |subtag, idx|
-      if idx.zero?
-        subtag.downcase
-      elsif subtag.length == 4 && subtag.match?(/\A[a-zA-Z]{4}\z/)
-        subtag.capitalize
-      elsif (subtag.length == 2 && subtag.match?(/\A[a-zA-Z]{2}\z/)) || subtag.match?(/\A\d{3}\z/)
-        subtag.upcase
-      else
-        subtag
-      end
-    end.join('-')
+  # Convert a locale symbol or string into a capitalized display label
+  def locale_label(locale = I18n.locale)
+    locale.to_s.strip.tr('_', '-').upcase
   end
 end
