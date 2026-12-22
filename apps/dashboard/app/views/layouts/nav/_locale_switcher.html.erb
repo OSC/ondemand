@@ -2,7 +2,7 @@
   Language switcher rendered inside the Help dropdown.
   Each option POSTs to user_customization_path so the chosen locale is saved
 -->
-<% if Configuration.supported_locales.size > 1 %>
+<% if UserCustomization.supported_locales.size > 1 %>
 
   <li class="nav-item dropdown" role="none" id="locale_switcher">
     <a href="#" title="<%= "#{t('dashboard.nav_language')}: #{t('dashboard.locale_name')}" %>"

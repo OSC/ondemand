@@ -27,6 +27,13 @@ class UserCustomization
       instance.custom_locale.nil? ? Configuration.locale.to_s : instance.custom_locale
     end
 
+    def supported_locales
+      @supported_locales ||= Configuration.locales_root.glob('*.{yml,rb}').tap do |custom_files|
+        # Detect customizations, and use default locales if there are no customized ones
+        custom_files.concat(Rails.application.config.root.join('config', 'locales').glob('*.{yml,rb}')) if custom_files.empty?
+      end.map { |path| path.basename('.*').to_s }.filter { |key| I18n.locale_available?(key) }
+    end
+
     private
 
     def favorites_from_array(favorites)
@@ -101,7 +108,7 @@ class UserCustomization
   
   def validate_locale!(locale)
     reason = nil
-    if !Configuration.supported_locales.include?(locale) 
+    if !self.class.supported_locales.include?(locale) 
       reason = "Locale #{locale.inspect} is not approved. Please contact an administrator to enable this locale"
     elsif !I18n.locale_available?(locale)
       reason = "Could not find a matching locale file for #{locale.inspect}. Please check your 'OOD_LOCALES_ROOT' configuration."

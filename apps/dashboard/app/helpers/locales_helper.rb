@@ -7,7 +7,7 @@ module LocalesHelper
   # untranslated locale_name keys from falling back to :en and showing
   # "English" for every locale.
   def locale_options
-    Configuration.supported_locales.map do |loc|
+    UserCustomization.supported_locales.map do |loc|
       [I18n.t('dashboard.locale_name', locale: loc, fallback: false, default: loc.to_s), loc.to_s]
     end
   end

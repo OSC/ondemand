@@ -4,11 +4,19 @@ require 'application_system_test_case'
 
 class UserCustomizationTest < ApplicationSystemTestCase
   def setup
+    @config_load_path = Rails.application.config.i18n.load_path.dup
+    @i18n_load_path = I18n.load_path.dup
+    @config_default_locale = Rails.application.config.i18n.default_locale
+
     init_locales
     reset_customization
   end
 
   def teardown
+    Rails.application.config.i18n.load_path = @config_load_path
+    Rails.application.config.i18n.default_locale = @config_default_locale
+    I18n.load_path = @i18n_load_path
+    I18n.reload!
     Singleton.__init__(UserCustomization)
   end
 
@@ -224,8 +232,8 @@ class UserCustomizationTest < ApplicationSystemTestCase
     end
   end
 
-  def locale_env
-    {'OOD_SUPPORTED_LOCALES' => 'en:fr-CA:zh-CN', 'OOD_LOCALE' => 'fr-CA'}
+  def locale_env(dir)
+    {'OOD_LOCALE' => 'fr-CA', 'OOD_LOCALES_ROOT' => File.join(dir, '.locales')}
   end
 
   # I18n.default_locale updates from OOD_LOCALE after initialization, so this re-sets it with the current env
@@ -234,13 +242,29 @@ class UserCustomizationTest < ApplicationSystemTestCase
     I18n.locale = Configuration.locale
   end
 
+  def create_custom_locales(dir, locales = ['en', 'fr-CA', 'zh-CN'])
+    locale_root = File.join(dir, '.locales')
+    FileUtils.mkdir_p(locale_root)
+    locales.each do |locale|
+      yaml = { locale => {dashboard: {nav_user: 'Signed in as %{username}'}}}.to_yaml
+      File.write(File.join(locale_root, "#{locale}.yml"), yaml)
+    end
+    # run the initializer to pick up these new files
+    load Rails.root.join('config', 'initializers', 'locales.rb')
+    I18n.load_path |= Rails.application.config.i18n.load_path
+    I18n.reload!
+    UserCustomization.remove_instance_variable(:@supported_locales)
+  end
+
   test 'saves selected locale when valid' do
     Dir.mktmpdir do |dir|
       settings_file = File.join(dir, '.user_settings.txt')
-      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
-        init_locales
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env(dir))) do
+        create_custom_locales(dir)
 
         visit('/')
+        # This confirms the custom styles actually get used
+        assert_selector('.nav-link', text: 'Signed in as')
         find('#locale_switcher', text: 'FR-CA').click
         assert_selector('a.dropdown-toggle.show', text: 'FR-CA') #I18n.t('dashboard.nav_help_title')
         # check that all available locales show and configured locale is the selected default
@@ -261,10 +285,12 @@ class UserCustomizationTest < ApplicationSystemTestCase
     Dir.mktmpdir do |dir|
       settings_file = File.join(dir, '.user_settings.txt')
       File.write(settings_file, { 'locale' => 'en' }.to_yaml)
-      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
-        init_locales
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env(dir))) do
+        create_custom_locales(dir)
         reset_customization
         visit('/')
+        # This confirms the custom styles actually get used
+        assert_selector('.nav-link', text: 'Signed in as')
         find('#locale_switcher', text: 'EN').click
         assert_selector('a.dropdown-toggle.show', text: 'EN') #I18n.t('dashboard.nav_help_title')
         # check that all available locales show and configured locale is the selected default
@@ -289,10 +315,12 @@ class UserCustomizationTest < ApplicationSystemTestCase
     Dir.mktmpdir do |dir|
       settings_file = File.join(dir, '.user_settings.txt')
       File.write(settings_file, { 'locale' => 'en' }.to_yaml)
-      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
-        init_locales
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env(dir))) do
+        create_custom_locales(dir)
         reset_customization
         visit('/')
+        # This confirms the custom styles actually get used
+        assert_selector('.nav-link', text: 'Signed in as')
         find('#locale_switcher', text: 'EN').click
         assert_selector('a.dropdown-toggle.show', text: 'EN') #I18n.t('dashboard.nav_help_title')
         # check that all available locales show and configured locale is the selected default
@@ -315,12 +343,14 @@ class UserCustomizationTest < ApplicationSystemTestCase
       settings_file = File.join(dir, '.user_settings.txt')
       # Sometimes an admin may remove support for a locale, leaving a user with an invalid saved selection
       File.write(settings_file, { 'locale' => 'de' }.to_yaml)
-      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env)) do
-        init_locales
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env(dir))) do
+        create_custom_locales(dir)
         reset_customization
         
         assert_equal({'locale' => nil}.to_yaml, File.read(settings_file))
         visit('/')
+        # This confirms the custom styles actually get used
+        assert_selector('.nav-link', text: 'Signed in as')
         # With the invalid selection cleared, the user sees the configured default
         find('#locale_switcher', text: 'FR-CA').click
         assert_selector('a.dropdown-toggle.show', text: 'FR-CA') #I18n.t('dashboard.nav_help_title')
@@ -332,12 +362,22 @@ class UserCustomizationTest < ApplicationSystemTestCase
   end
 
   test 'does not render menu when only one locale is available' do
-    # Three cases for this, when supported_locales is single, invalid, or missing
-    ['en', ':', ''].each do |value|
-      with_modified_env({'OOD_SUPPORTED_LOCALES' => value}) do
+    Dir.mktmpdir do |dir|
+      settings_file = File.join(dir, '.user_settings.txt')
+      with_modified_env({ 'OOD_USER_SETTINGS_FILE' => settings_file }.merge(locale_env(dir))) do
+        create_custom_locales(dir, ['en'])
         reset_customization
 
         visit('/')
+        # This confirms the page rendered with the configured locale
+        assert_selector('.nav-link', text: 'Connecté en tant que bsingleton')
+        refute_selector('#locale_switcher')
+
+        File.write(settings_file, { 'locale' => 'en' }.to_yaml)
+        reset_customization
+
+        visit('/')
+        assert_selector('.nav-link', text: 'Signed in as')
         refute_selector('#locale_switcher')
       end
     end
