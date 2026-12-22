@@ -10,3 +10,8 @@ table.dataTable .file-select {
   vertical-align: middle;
   margin-left: 30%
 }
+
+// checked boxes are the same blue as a selected row
+table.dataTable tr.selected .form-check-input:checked {
+  border-color: #fff;
+}

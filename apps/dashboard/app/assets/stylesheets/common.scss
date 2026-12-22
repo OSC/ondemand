@@ -8,10 +8,18 @@
 
 .gold {
   color: gold;
+  -webkit-text-stroke: 1px #5c4a00;
 }
 
 .black {
   color: black;
+}
+
+// about the size of the browser's own checkboxes
+.form-check-input-sm {
+  width: 0.75em;
+  height: 0.75em;
+  vertical-align: text-top;
 }
 
 .sticky-footer {
