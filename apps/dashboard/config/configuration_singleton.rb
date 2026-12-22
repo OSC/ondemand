@@ -68,6 +68,7 @@ class ConfigurationSingleton
   # @return [Hash] key/value pairs of defaults
   def boolean_configs
     {
+      :allow_symlink_ops       => true,
       :bc_clean_old_dirs       => false,
       :bc_dynamic_js           => false,
       :bc_saved_settings       => false,
