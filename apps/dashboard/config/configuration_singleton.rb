@@ -76,6 +76,7 @@ class ConfigurationSingleton
       :cancel_session_enabled  => false,
       :csp_enabled             => false,
       :csp_report_only         => false,
+      :default_to_dark_mode    => false,
       :disable_bc_shell        => false,
       :download_enabled        => true,
       :hide_app_version        => true,
