@@ -70,7 +70,7 @@ class PosixFile
       owner:        PosixFile.username_from_cache(stat.uid),
       mode:         stat.mode,
       dev:          stat.dev,
-      downloadable: listing_downloadable?,
+      downloadable: downloadable?,
       editable:     editable?
     }
   end
@@ -130,11 +130,6 @@ class PosixFile
     valid = basename.to_s.valid_encoding?
     Rails.logger.warn("Not showing file '#{basename}' because it is not a UTF-8 filename.") unless valid
     valid
-  end
-
-  # Low-level writable check used by FilePermissions#editable!.
-  def writable_file?
-    path.file? && path.readable? && path.writable?
   end
 
   def touch
@@ -244,5 +239,12 @@ class PosixFile
   # allow implicit conversion to String
   def to_str
     to_s
+  end
+
+  private
+
+  # Low-level writable check used by FilePermissions#editable!.
+  def writable_file?
+    path.file? && path.readable? && path.writable?
   end
 end

@@ -23,7 +23,8 @@ class OodFilesApp
       if p.remote?
         true
       else
-        PosixFile.new(p.path).directory_accessible?
+        file = PosixFile.new(p.path)
+        file.directory? && file.accessible?
       end
     end
   end

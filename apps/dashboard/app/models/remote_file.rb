@@ -57,8 +57,8 @@ class RemoteFile
         owner:        '',
         mode:         '',
         dev:          0,
-        downloadable: entry.listing_downloadable?,
-        editable:     entry.listing_editable?
+        downloadable: entry.downloadable?,
+        editable:     entry.editable?
       }
     end.select do |stats|
       valid_encoding = stats[:name].to_s.valid_encoding?
@@ -82,13 +82,6 @@ class RemoteFile
                      download_file_size_limit: download_file_size_limit)
             end
     [can_download, error]
-  end
-
-  # Low-level writable check used by FilePermissions#editable!.
-  def writable_file?
-    !directory?
-  rescue StandardError
-    false
   end
 
   def read(&block)
@@ -137,5 +130,14 @@ class RemoteFile
   # allow implicit conversion to String
   def to_str
     to_s
+  end
+
+  private
+
+  # Low-level writable check used by FilePermissions#editable!.
+  def writable_file?
+    !directory?
+  rescue StandardError
+    false
   end
 end

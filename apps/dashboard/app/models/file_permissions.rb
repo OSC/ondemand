@@ -1,22 +1,12 @@
 # frozen_string_literal: true
 
 module FilePermissions
-  # Listing helpers for UI flags. Zip size limits stay in can_download_as_zip?.
-  def listing_downloadable?
-    return false unless Configuration.download_enabled?
-    return false unless directory? || file?
+  # Directories also need to be executable.
+  def accessible?
+    return false if local? && !allowlisted?
     return false unless readable?
 
-    return true if directory?
-
-    size.to_i <= Configuration.download_file_max
-  end
-
-  def listing_editable?
-    return false unless Configuration.download_enabled?
-    return false if directory?
-
-    size.to_i <= editor_max_size
+    !directory? || executable_path?
   end
 
   def openable!
@@ -35,7 +25,7 @@ module FilePermissions
     false
   end
 
-  # Requires downloads enabled so edit links stay aligned with download UX.
+  # Editable files are always downloadable too.
   def editable!
     content_permitted!
     raise StandardError, "#{self} is not an editable file" unless writable_file?
@@ -55,15 +45,7 @@ module FilePermissions
     false
   end
 
-  # Returns false for non-directories.
-  def directory_accessible?
-    return false unless directory?
-    return false if local? && !allowlisted?
-
-    readable? && executable_path?
-  end
-
-  # Authoritative download check. UI listing should use listing_downloadable?.
+  # Directory sizes are expensive, so they're checked in the controller.
   def downloadable!
     return openable! if file?
 
@@ -81,8 +63,7 @@ module FilePermissions
 
   private
 
-  # Consults Configuration and allowlist for whether file content is restricted
-  # (unlike directory_accessible?, which only covers browsing a directory listing).
+  # Checks Configuration and the allowlist.
   def content_permitted!
     raise StandardError, I18n.t('dashboard.files_download_not_enabled') unless Configuration.download_enabled?
     if local? && !allowlisted?

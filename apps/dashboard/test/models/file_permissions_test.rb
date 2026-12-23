@@ -104,40 +104,76 @@ class FilePermissionsTest < ActiveSupport::TestCase
     end
   end
 
-  test 'directory_accessible? is true for a readable and executable directory' do
+  test 'accessible? is true for a readable and executable directory' do
     Dir.mktmpdir do |dir|
-      assert PosixFile.new(dir).directory_accessible?
+      assert PosixFile.new(dir).accessible?
     end
   end
 
-  test 'directory_accessible? is false for files' do
+  test 'accessible? is true for a readable file' do
     Dir.mktmpdir do |dir|
       file = File.join(dir, 'file.txt').tap { |path| FileUtils.touch(path) }
 
-      refute PosixFile.new(file).directory_accessible?
+      assert PosixFile.new(file).accessible?
     end
   end
 
-  test 'directory_accessible? is false for an unreadable directory' do
+  test 'accessible? is false for an unreadable directory' do
     Dir.mktmpdir do |dir|
       FileUtils.chmod(0o0333, dir)
 
-      refute PosixFile.new(dir).directory_accessible?
+      refute PosixFile.new(dir).accessible?
     ensure
       FileUtils.chmod(0o0755, dir)
     end
   end
 
-  test 'directory_accessible? is false for directories outside the allowlist' do
+  test 'accessible? is false for a directory without the execute bit' do
+    Dir.mktmpdir do |dir|
+      FileUtils.chmod(0o0644, dir)
+
+      refute PosixFile.new(dir).accessible?
+    ensure
+      FileUtils.chmod(0o0755, dir)
+    end
+  end
+
+  test 'accessible? is false for paths outside the allowlist' do
     Dir.mktmpdir do |dir|
       with_modified_env({ OOD_ALLOWLIST_PATH: "#{dir}/allowed" }) do
         FileUtils.mkdir_p("#{dir}/allowed")
         blocked = File.join(dir, 'blocked').tap { |path| FileUtils.mkdir_p(path) }
 
-        refute PosixFile.new(blocked).directory_accessible?
-        assert PosixFile.new("#{dir}/allowed").directory_accessible?
+        refute PosixFile.new(blocked).accessible?
+        assert PosixFile.new("#{dir}/allowed").accessible?
       end
     end
+  end
+
+  test 'accessible? is false for an unreadable file' do
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, 'secret.txt').tap { |path| FileUtils.touch(path) }
+      FileUtils.chmod(0o0333, file)
+
+      refute PosixFile.new(file).accessible?
+    end
+  end
+
+  test 'editable? is false past the download limit even when the editor limit is higher' do
+    Dir.mktmpdir do |dir|
+      file = File.join(dir, 'edit.txt').tap { |path| FileUtils.touch(path) }
+      Configuration.stubs(:file_editor_max_size).returns(Configuration.download_file_max * 2)
+      Pathname.any_instance.stubs(:lstat).returns(OpenStruct.new(size: Configuration.download_file_max + 1, symlink?: false))
+      posix = PosixFile.new(file)
+
+      refute posix.downloadable?
+      refute posix.editable?
+    end
+  end
+
+  test 'writable_file? is not part of the public file API' do
+    refute PosixFile.public_method_defined?(:writable_file?)
+    refute RemoteFile.public_method_defined?(:writable_file?)
   end
 
   test 'downloadable? is false for special files that are neither files nor directories' do
@@ -187,7 +223,10 @@ class FilePermissionsTest < ActiveSupport::TestCase
     end
   end
 
-  test 'listing helpers share editor and download limits for remote entries' do
+  test 'remote listing entries use cached directory and size for downloadable? and editable?' do
+    RcloneUtil.expects(:directory?).never
+    RcloneUtil.expects(:size).never
+
     editor_max = [Configuration.file_editor_max_size, Configuration.download_file_max].min
     dir_entry = RemoteFile.new('dir', 'remote', directory: true, size: nil)
     ok_file = RemoteFile.new('ok.txt', 'remote', directory: false, size: Configuration.download_file_max)
@@ -195,16 +234,17 @@ class FilePermissionsTest < ActiveSupport::TestCase
     editable_file = RemoteFile.new('edit.txt', 'remote', directory: false, size: editor_max)
     too_big_edit = RemoteFile.new('big_edit.txt', 'remote', directory: false, size: editor_max + 1)
 
-    assert dir_entry.listing_downloadable?
-    assert ok_file.listing_downloadable?
-    refute big_file.listing_downloadable?
+    assert dir_entry.downloadable?
+    assert ok_file.downloadable?
+    refute big_file.downloadable?
 
-    assert editable_file.listing_editable?
-    refute too_big_edit.listing_editable?
-    refute dir_entry.listing_editable?
+    assert editable_file.editable?
+    refute too_big_edit.editable?
+    refute dir_entry.editable?
 
     Configuration.stubs(:download_enabled?).returns(false)
-    refute ok_file.listing_editable?
+    refute ok_file.downloadable?
+    refute ok_file.editable?
   end
 
   test 'PosixFile includes FilePermissions instance methods' do
