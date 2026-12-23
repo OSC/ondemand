@@ -17,6 +17,14 @@ class SmartAttributes::AutoModulesTest < ActiveSupport::TestCase
     end
   end
 
+  test 'default label uses the module name as-is' do
+    ['SAMtools', 'netcdf-serial', 'app_jupyter'].each do |name|
+      attribute = SmartAttributes::AttributeFactory.build("auto_modules_#{name}", {})
+
+      assert_equal("#{name} version", attribute.label)
+    end
+  end
+
   test 'can filter modules when given a string' do
     with_modified_env({ OOD_MODULE_FILE_DIR: fixture_dir }) do
       attribute = SmartAttributes::AttributeFactory.build('auto_modules_R', { filter: 'Eliminate' })
