@@ -93,15 +93,25 @@ module NginxStage
         begin
           puts "#{u} (disabled)"
           next if skip_nginx
-          pid_path = PidFile.new NginxStage.pun_pid_path(user: u)
+          NginxStage.with_pun_start_lock(user: u) do
+            next if account_exists?(u)
 
-          # Send a SIGTERM to the master nginx process to kill the PUN.
-          # 'nginx stop' won't work, since getpwnam(3) will cause an error.
-          `kill -s TERM #{pid_path.pid}`
-          FileUtils.rm(NginxStage.pun_secret_key_base_path(user: u).to_s)
-          FileUtils.rm(NginxStage.pun_config_path(user: u).to_s)
-          pid_path_parent_dir = Pathname.new(pid_path.to_s).parent
-          pid_parent_dirs_to_remove_later.push(pid_path_parent_dir)
+            pid_path = PidFile.new NginxStage.pun_pid_path(user: u)
+            running = pid_path.running_process?
+            if running
+              # A disabled account cannot be looked up while loading the nginx config.
+              stop_pun(pid_path.pid, u)
+            else
+              # Leave possible listeners and unrecognized socket paths alone.
+              require_absent_socket(NginxStage.pun_socket_path(user: u))
+            end
+
+            remove_path(NginxStage.pun_secret_key_base_path(user: u))
+            remove_path(NginxStage.pun_config_path(user: u))
+            # No master remains to unlink a stale PID during shutdown.
+            File.delete(pid_path.to_s) unless running
+            pid_parent_dirs_to_remove_later << Pathname.new(pid_path.to_s).parent
+          end
         rescue StandardError => e
           warn "Error trying to clean up disabled user #{u}: #{e.message}"
         end
@@ -130,6 +140,59 @@ module NginxStage
       socket.delete
 
       $stderr.puts "stale pid file removed: #{pid_path.to_s}"
+    end
+
+    private
+
+    def account_exists?(user)
+      NginxStage::User.new(user)
+      true
+    rescue ArgumentError
+      false
+    end
+
+    def remove_path(path)
+      File.delete(path)
+    rescue Errno::ENOENT
+      nil
+    end
+
+    def stop_pun(pid, user)
+      unless pid.positive? && pun_master?(pid, NginxStage.pun_config_path(user: user))
+        raise Error, "refusing to signal unverified PUN process #{pid} for #{user}"
+      end
+
+      # TERM is nginx -s stop. Signal the verified PID directly so nginx does
+      # not reread the PID file or try to load a disabled user's config.
+      Process.kill('TERM', pid)
+    end
+
+    def pun_master?(pid, config_path)
+      start_time = process_start_time(pid)
+      title = File.binread("/proc/#{pid}/cmdline").split("\0", 2).first.to_s
+      start_time && title.start_with?('nginx: master process ') && title.end_with?(" -c #{config_path}") &&
+        nginx_executable?(pid) && start_time == process_start_time(pid)
+    rescue SystemCallError
+      false
+    end
+
+    def nginx_executable?(pid)
+      executable = "/proc/#{pid}/exe"
+      installed = NginxStage.nginx_bin
+      File.identical?(executable, installed) ||
+        File.readlink(executable) == "#{File.realpath(installed)} (deleted)"
+    end
+
+    def process_start_time(pid)
+      # Fields after the final ') ' start with field 3; starttime is field 22.
+      File.binread("/proc/#{pid}/stat").rpartition(') ').last.split[19]
+    end
+
+    def require_absent_socket(path)
+      File.lstat(path)
+      raise Error, "refusing to remove PUN state while socket path exists: #{path}"
+    rescue Errno::ENOENT
+      nil
     end
   end
 end
