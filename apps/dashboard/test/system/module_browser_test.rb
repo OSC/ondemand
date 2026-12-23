@@ -115,4 +115,18 @@ class ModuleBrowserTest < ApplicationSystemTestCase
       assert_selector('#module_results_count', text: results_text(0))
     end
   end
+
+  test 'module names are shown as-is and sorted ignoring case' do
+    modules = ['zlib', 'SAMtools', 'FEniCS-DOLFINx', 'bzip2', 'app_jupyter'].map do |name|
+      HpcModule.new(name, version: '1.0', cluster: :owens)
+    end
+    HpcModule.stubs(:all).returns(modules)
+
+    with_modified_env({ OOD_MODULE_FILE_DIR: fixture_dir }) do
+      visit module_browser_url
+
+      expected = ['app_jupyter', 'bzip2', 'FEniCS-DOLFINx', 'SAMtools', 'zlib']
+      assert_equal expected, all(MODULE_BTN_SELECT).map(&:text)
+    end
+  end
 end
