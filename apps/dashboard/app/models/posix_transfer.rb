@@ -18,6 +18,13 @@ class PosixTransfer < Transfer
     end
   end
 
+  def initialize(attributes = {})
+    super
+    @state_lock = Mutex.new
+    @cancellation_requested = false
+    @canceled = false
+  end
+
   class << self
     def transfers
       # all transfers stored in the Transfer class
@@ -67,24 +74,50 @@ class PosixTransfer < Transfer
   end
 
   def perform
-    self.status = OodCore::Job::Status.new(state: :running)
-    self.started_at = Time.now.to_i
+    return unless start_transfer
 
-    # calculate number of steps prior to starting the removal of files
-    steps
+    begin
+      steps
+      return if stop_for_cancellation?
 
-    action_sym = action.to_sym
-    if respond_to?(action_sym)
-      send(action_sym)
-      complete!
-    else
-      errors.add(:base, "Unknown action: #{action.inspect}")
+      case action
+      when COPY_ACTION then cp
+      when MOVE_ACTION then mv
+      when REMOVE_ACTION then rm
+      else errors.add(:base, "Unknown action: #{action.inspect}")
+      end
+    rescue StandardError => e
+      errors.add(:base, e.message)
+    ensure
+      @state_lock.synchronize { finish_transfer }
     end
+  end
 
-  rescue => e
-    errors.add :base, e.message
-  ensure
-    self.status = OodCore::Job::Status.new(state: :completed)
+  def cancelable?
+    @state_lock.synchronize { active_transfer? && !@cancellation_requested }
+  end
+
+  def cancellation_requested?
+    @state_lock.synchronize { @cancellation_requested }
+  end
+
+  def canceled?
+    @state_lock.synchronize { @canceled }
+  end
+
+  def cancel
+    @state_lock.synchronize do
+      return @canceled if status&.completed?
+      return true if @cancellation_requested
+      return false unless active_transfer?
+
+      @cancellation_requested = true
+      if status.queued?
+        @canceled = true
+        finish_transfer
+      end
+      true
+    end
   end
 
   def from
@@ -114,6 +147,8 @@ class PosixTransfer < Transfer
 
   def rm
     files.keys.each_with_index do |file, idx|
+      break if stop_for_cancellation?
+
       FileUtils.remove_entry_secure(file)
       update_percent(idx + 1)
     rescue => e
@@ -125,6 +160,8 @@ class PosixTransfer < Transfer
     @current_cp_step = 0
 
     files.each do |cp_info|
+      break if stop_for_cancellation?
+
       src = Pathname.new(cp_info[0])
       dest = Pathname.new(cp_info[1])
 
@@ -146,7 +183,11 @@ class PosixTransfer < Transfer
       # TODO: probably need to preserve permissions here.
       FileUtils.mkdir_p(new_dest)
     elsif src.directory? && !src.empty?
-      src.each_child { |child| cp_r(child, dest, original_src) }
+      src.each_child do |child|
+        break if stop_for_cancellation?
+
+        cp_r(child, dest, original_src)
+      end
     end
   end
 
@@ -199,6 +240,8 @@ class PosixTransfer < Transfer
 
   def mv
     files.each_with_index do |cp_info, idx|
+      break if stop_for_cancellation?
+
       src = cp_info[0]
       dest = cp_info[1]
       FileUtils.move(src, dest, secure: true)
@@ -206,5 +249,33 @@ class PosixTransfer < Transfer
     end
   rescue => e
     errors.add(:move, e.message)
+  end
+
+  private
+
+  def start_transfer
+    @state_lock.synchronize do
+      return false if status&.running? || status&.completed?
+
+      self.started_at = Time.now.to_i
+      self.status = OodCore::Job::Status.new(state: :running)
+      true
+    end
+  end
+
+  def active_transfer?
+    status&.queued? || status&.running?
+  end
+
+  # An in-flight operation may finish after the request. Only mark a
+  # running job canceled when the worker actually leaves work undone.
+  def stop_for_cancellation?
+    @state_lock.synchronize { @canceled = @cancellation_requested }
+  end
+
+  def finish_transfer
+    errors.add(:base, 'Transfer canceled') if @canceled
+    complete!
+    self.status = OodCore::Job::Status.new(state: :completed)
   end
 end
