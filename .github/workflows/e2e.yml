@@ -73,7 +73,7 @@ jobs:
       OOD_REPO_USERNAME: ${{ secrets.OOD_OSC_EARLY_ACCESS_USERNAME }}
       HAS_DOCKERHUB_CREDENTIALS: ${{ secrets.ONDEMAND_DOCKERHUB_USER != '' && secrets.ONDEMAND_DOCKERHUB_PASSWORD != '' }}
     steps:
-      - name: Checkout ${{ github.event.pull_request.head.sha	}}
+      - name: Checkout ${{ github.event.pull_request.head.sha }}
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -81,7 +81,7 @@ jobs:
           ref: refs/pull/${{ github.event.pull_request.number }}/merge
         if: github.event_name == 'pull_request_target'
 
-      - name: Checkout ${{ github.sha	}}
+      - name: Checkout ${{ github.sha }}
         uses: actions/checkout@v7
         if: github.event_name != 'pull_request_target'
 
@@ -91,6 +91,10 @@ jobs:
           ruby-version: "3.3"
           bundler: "2.5.23"
           bundler-cache: true
+
+      - name: Test E2E helpers
+        if: matrix.arch == 'x86_64' && matrix.dist == 'el9'
+        run: bundle exec rspec spec/unit
 
       - name: Login to Docker Hub
         if: env.HAS_DOCKERHUB_CREDENTIALS == 'true'
