@@ -4,7 +4,7 @@ class PosixTransfer < Transfer
   validates_each :files do |record, _attr, files|
 
     if record.move? || record.copy?
-      conflicts = files.values.select { |f| File.exist?(f) }
+      conflicts = files.values.select { |f| File.exist?(f) || File.symlink?(f) }
       record.errors.add :files, "these files already exist: #{conflicts.join(', ')}" if conflicts.present?
 
       non_existant = files.keys.reject { |f| File.exist?(f) }
@@ -201,7 +201,7 @@ class PosixTransfer < Transfer
     files.each_with_index do |cp_info, idx|
       src = cp_info[0]
       dest = cp_info[1]
-      FileUtils.move(src, dest, secure: true)
+      LocalMove.call(src, dest)
       update_percent(idx + 1)
     end
   rescue => e
