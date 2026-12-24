@@ -1,0 +1,83 @@
+name: E2E non-x86
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 2 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+  ACTIONS_STEP_DEBUG: true
+  ACTIONS_RUNNER_DEBUG: true
+
+jobs:
+  e2e-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04]
+        dist:
+          - el8
+          - el9
+          - el10
+          - ubuntu-24.04
+          - ubuntu-26.04
+          - debian-12
+          - debian-13
+          # Amazon 2023 is left out because it's very slow and will time out on
+          # aarch64 and doesn't have ppc64le containers
+        arch:
+          - aarch64
+          - ppc64le
+        version: ["4.2"]
+        exclude:
+          # el10 on aarch64 times out
+          - dist: el10
+            arch: aarch64
+          # Ubuntu and Debian doesn't have way to get NodeJS 20+ on ppc64le
+          - dist: ubuntu-24.04
+            arch: ppc64le
+          - dist: ubuntu-26.04
+            arch: ppc64le
+          - dist: debian-12
+            arch: ppc64le
+          - dist: debian-13
+            arch: ppc64le
+    runs-on: ${{ matrix.os }}
+    name: E2E test ${{ matrix.dist }}-${{ matrix.arch }}
+
+    env:
+      OOD_REPO_PASSWORD: ${{ secrets.OOD_OSC_EARLY_ACCESS_PASSWORD }}
+      OOD_REPO_USERNAME: ${{ secrets.OOD_OSC_EARLY_ACCESS_USERNAME }}
+      HAS_DOCKERHUB_CREDENTIALS: ${{ secrets.ONDEMAND_DOCKERHUB_USER != '' && secrets.ONDEMAND_DOCKERHUB_PASSWORD != '' }}
+    steps:
+      - name: Checkout ${{ github.sha }}
+        uses: actions/checkout@v7
+
+      - name: Setup Ruby using Bundler
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler: "2.5.23"
+          bundler-cache: true
+
+      - name: Login to Docker Hub
+        if: env.HAS_DOCKERHUB_CREDENTIALS == 'true'
+        run: docker login -u ${{ secrets.ONDEMAND_DOCKERHUB_USER }} -p ${{ secrets.ONDEMAND_DOCKERHUB_PASSWORD }}
+
+      # Ruby runs natively on the runner, only the build container is emulated.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      # This only builds the package. test:e2e doesn't run on these
+      # architectures yet.
+      - name: Build package
+        run: bundle exec rake package:build[${{ matrix.dist }},${{ matrix.arch }}]
+        env:
+          VERSION: "${{ matrix.version }}.0"
+          OOD_PACKAGING_DEBUG: 'true'
