@@ -295,6 +295,49 @@ class BatchConnectTest < ApplicationSystemTestCase
     assert_equal 99, find_max('bc_num_hours')
   end
 
+  test 'duplicate options can set different min/max' do
+    Dir.mktmpdir do |dir|
+      form = <<~HEREDOC
+        attributes:
+          priority:
+            widget: select
+            options:
+              - 'first'
+              - 'second'
+          node_type:
+            widget: select
+            options:
+              - ['none', 'none', data-max-bc-num-hours: 5, data-min-bc-num-hours: 2]
+              - ['limited', 'limited', data-max-bc-num-hours: 10, data-min-bc-num-hours: 3, data-option-for-priority-second: false]
+              - ['limited', 'limited', data-max-bc-num-hours: 20, data-min-bc-num-hours: 4, data-option-for-priority-first: false]
+        form:
+          - priority
+          - node_type
+          - bc_num_hours
+      HEREDOC
+      make_bc_app(dir, form, scontrol: false, sacctmgr: false)
+      
+      visit new_batch_connect_session_context_url('sys/app')
+
+      assert_equal('first', find_value('priority'))
+      assert_equal('none', find_value('node_type'))
+      assert_equal(5, find_max('bc_num_hours'))
+      assert_equal(2, find_min('bc_num_hours'))
+
+      select('limited', from: bc_ele_id('node_type'), match: :first)
+      assert_equal(10, find_max('bc_num_hours'))
+      assert_equal(3,  find_min('bc_num_hours'))
+
+      select('second', from: bc_ele_id('priority'))
+      assert_equal(20, find_max('bc_num_hours'))
+      assert_equal(4,  find_min('bc_num_hours'))
+
+      select('none', from: bc_ele_id('node_type'))
+      assert_equal(5, find_max('bc_num_hours'))
+      assert_equal(2, find_min('bc_num_hours'))
+    end
+  end
+
   test 'nothing applied to broken node type' do
     visit new_batch_connect_session_context_url('sys/bc_jupyter')
     assert_equal 7, find_max('bc_num_slots')
