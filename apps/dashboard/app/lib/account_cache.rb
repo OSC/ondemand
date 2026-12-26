@@ -4,6 +4,7 @@
 # that stitch together accounts and other attributes like queues
 # and QoS'.
 module AccountCache
+  include ClusterCache
   # Get all the accounts for the current user.
   #
   # @return [Array<AccountInfo>] - the account info objects
@@ -53,7 +54,7 @@ module AccountCache
     end
   end
 
-  # To be used with dynamic forms. This method stithes together data
+  # To be used with dynamic forms. This method stitches together data
   # about the queue's availability WRT clusters.
   #
   # @return [Array] - the dynamic form options
@@ -76,7 +77,9 @@ module AccountCache
 
         cluster_queues.map do |queue|
           unless blocked_queue?(queue)
-            data = cluster_data.merge(queue_account_data(queue))
+            data = cluster_data
+                      .merge(queue_account_data(queue))
+                      .merge(queue_cores_data(queue))
             [queue.name, queue.name, data]
           end
         end.compact
@@ -151,6 +154,18 @@ module AccountCache
       account_allowed?(queue, account)
     end
     disabled_account_data(unavailable_accounts)
+  end
+
+  def queue_cores_data(queue)
+    max_cpus = queue.max_cpus.to_i
+    if max_cpus.positive?
+      { 'data-max-auto-cores' => max_cpus }
+    else
+      # If the queue doesn't set a max, fall back to the cluster max
+      cluster_max_cores.map do |cluster, max|
+        ["data-max-auto-cores-for-cluster-#{cluster}", max]
+      end.to_h
+    end
   end
 
   # can _this_ account submit to this queue?
