@@ -387,6 +387,100 @@ class FilesTest < ApplicationSystemTestCase
     end
   end
 
+  test 'a completed asynchronous move refreshes its source directory' do
+    adapter = TransferLocalJob.queue_adapter
+    TransferLocalJob.queue_adapter = :test
+    PosixTransfer.any_instance.stubs(:synchronous?).returns(false)
+
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap(&:mkdir)
+      destination = root.join('dest').tap(&:mkdir)
+      report = source.join('report.txt').tap { |path| path.write('data') }
+      files = { report.to_s => destination.join('report.txt').to_s }
+
+      visit files_url(source.to_s)
+      assert_selector 'tbody a.name', exact_text: 'report.txt'
+      page.execute_script(<<~JS, files)
+        $('#directory-contents').trigger('moveFile', { files: arguments[0], from_fs: 'fs', to_fs: 'fs' });
+      JS
+      assert_selector '.transfers-status', text: 'waiting to move files'
+      TransferLocalJob.perform_now(Transfer.transfers.last)
+
+      assert_selector '.transfers-status', text: '100% move files'
+      assert_no_selector 'tbody a.name', exact_text: 'report.txt'
+      assert_equal 'data', destination.join('report.txt').read
+    end
+  ensure
+    TransferLocalJob.queue_adapter = adapter
+    Transfer.transfers.clear
+  end
+
+  test 'a synchronous partial move shows its error and refreshes the destination' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap(&:mkdir)
+      destination = root.join('dest').tap(&:mkdir)
+      blocked = destination.join('blocked').tap(&:mkdir)
+      blocked.chmod(0o555)
+      first = source.join('first').tap { |path| path.write('moved') }
+      second = source.join('second').tap { |path| path.write('stays') }
+      files = {
+        first.to_s => destination.join('first').to_s,
+        second.to_s => blocked.join('second').to_s
+      }
+
+      visit files_url(destination.to_s)
+      assert_no_selector 'tbody a.name', exact_text: 'first'
+      page.execute_script(<<~JS, files)
+        $('#directory-contents').trigger('moveFile', { files: arguments[0], from_fs: 'fs', to_fs: 'fs' });
+      JS
+
+      assert_selector '[role="alert"]', text: 'Permission denied'
+      assert_selector 'tbody a.name', exact_text: 'first'
+      assert_equal 'moved', destination.join('first').read
+      assert_equal 'stays', second.read
+    ensure
+      blocked&.chmod(0o755)
+    end
+  end
+
+  %i[test inline].each do |adapter|
+    test "a mixed copy shows both the error and the copied sibling with the #{adapter} adapter" do
+      original = TransferLocalJob.queue_adapter
+      TransferLocalJob.queue_adapter = adapter
+
+      Dir.mktmpdir do |dir|
+        root = Pathname.new(dir)
+        destination = root.join('dest').tap(&:mkpath)
+        blocked = destination.join('blocked').tap { |path| path.write('keep') }
+        bad = root.join('first').tap { |path| path.write('first') }
+        good = root.join('sibling.txt').tap { |path| path.write('data') }
+        files = { bad.to_s => blocked.join('first').to_s, good.to_s => destination.join('sibling.txt').to_s }
+        visit files_url(destination.to_s)
+        find('tbody a', exact_text: 'blocked')
+        page.execute_script(<<~JS, files)
+          $('#directory-contents').trigger('copyFile', { files: arguments[0], from_fs: 'fs', to_fs: 'fs' });
+        JS
+
+        if adapter == :test
+          assert_selector '.transfers-status', text: 'waiting to copy files'
+          assert_no_selector '#tloading_spinner', visible: true
+          assert_no_selector 'tbody a.name', exact_text: 'sibling.txt'
+          TransferLocalJob.perform_now(Transfer.transfers.last)
+        end
+
+        assert_selector '.transfers-status [role="alert"]', text: 'An error occurred'
+        assert_selector 'tbody a.name', exact_text: 'sibling.txt'
+        assert_equal 'data', destination.join('sibling.txt').read
+        assert_equal 'keep', blocked.read
+      end
+    ensure
+      TransferLocalJob.queue_adapter = original
+      Transfer.transfers.clear
+    end
+  end
+
   test 'copying directory contents with select all' do
     Dir.mktmpdir do |dir|
       FileUtils.mkdir_p(["#{dir}/src/app", "#{dir}/dest"])
