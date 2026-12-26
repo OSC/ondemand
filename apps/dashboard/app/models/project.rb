@@ -317,6 +317,10 @@ class Project
     File.readable?(file) ? file : nil
   end
 
+  def launchers
+    Launcher.all(directory)
+  end
+
   private
 
   def update_attrs(attributes)
