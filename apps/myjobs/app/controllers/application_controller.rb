@@ -8,7 +8,8 @@ class ApplicationController < ActionController::Base
   before_action :set_locale
 
   def set_locale
-    I18n.locale = ::Configuration.locale
+    # Underscore tags (e.g. ja_JP) are normalized to BCP 47 (ja-JP) as a 4.x shim; remove in 5.0.
+    I18n.locale = ::Configuration.locale.to_s.tr('_', '-').to_sym
   rescue I18n::InvalidLocale => e
     logger.warn "I18n::InvalidLocale #{::Configuration.locale}: #{e.message}"
   end
