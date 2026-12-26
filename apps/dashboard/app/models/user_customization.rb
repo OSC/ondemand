@@ -1,12 +1,17 @@
 # frozen_string_literal: true
 
 class UserCustomization
-  include Singleton
   include UserSettingStore
     
   attr_reader :custom_files_favorites
 
   class << self
+    INSTANCE_MUTEX = Mutex.new
+
+    def instance
+      @customization ||= INSTANCE_MUTEX.synchronize { @instance ||= new }
+    end
+    
     # supported actions modify customization in a clear way, and raise if they fail
     def supported_actions
       [:add_files_favorite, :delete_files_favorite, :rename_files_favorite].freeze
@@ -21,7 +26,7 @@ class UserCustomization
         {favorite: system_favorite, origin: :system}
       end + favorites_from_array(instance.custom_files_favorites)
     end
-
+    
     private
 
     def favorites_from_array(favorites)
