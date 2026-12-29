@@ -7,8 +7,10 @@ class PosixTransfer < Transfer
       conflicts = files.values.select { |f| File.exist?(f) }
       record.errors.add :files, "these files already exist: #{conflicts.join(', ')}" if conflicts.present?
 
-      non_existant = files.keys.reject { |f| File.exist?(f) }
-      record.errors.add :files, "cannot copy or move files that do not exist: #{non_existant.join(', ')}" if non_existant.present?
+      missing = files.keys.reject do |source|
+        File.exist?(source) || (record.copy? && File.symlink?(source) && PosixFile.new(source).allowed_dangling_symlink?)
+      end
+      record.errors.add :files, "cannot copy or move files that do not exist: #{missing.join(', ')}" if missing.present?
     end
 
     files.each do |k, v|
@@ -48,8 +50,8 @@ class PosixTransfer < Transfer
       @steps = files.count
     elsif copy?
       @steps = files.keys.map do |source|
-        path = Pathname.new(source)
-        path.directory? ? Dir["#{source}/**/*"].length : 1
+        path = copy_source(source)
+        !path.symlink? && path.directory? ? Dir["#{path}/**/*"].length : 1
       end.sum
     elsif remove?
       @steps = names.size
@@ -125,7 +127,7 @@ class PosixTransfer < Transfer
     @current_cp_step = 0
 
     files.each do |cp_info|
-      src = Pathname.new(cp_info[0])
+      src = copy_source(cp_info[0])
       dest = Pathname.new(cp_info[1])
 
       cp_r(src, dest)
@@ -159,12 +161,7 @@ class PosixTransfer < Transfer
     end
 
     if src.symlink?
-
-      # you're symlinking a directory, but the name of the link can differ
-      # from the actual directory, so we have to ensure that the name
-      # of the new link we're making is the same name as the original
-      dest = dest.join(src.basename) if dest.directory?
-      FileUtils.symlink(src.readlink, dest)
+      File.symlink(src.readlink, dest)
     else
       # have to get the real path, validate and copy _it_
       # in case it's under a symlink outside of the allowlist.
@@ -206,5 +203,13 @@ class PosixTransfer < Transfer
     end
   rescue => e
     errors.add(:move, e.message)
+  end
+
+  private
+
+  # A trailing slash makes lstat follow a directory link. Preserve '..'
+  # across symlinked ancestors and leave the filesystem root intact.
+  def copy_source(path)
+    Pathname.new(path.to_s.sub(%r{([^/])/+\z}, '\1'))
   end
 end

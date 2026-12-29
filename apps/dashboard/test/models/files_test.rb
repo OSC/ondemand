@@ -158,30 +158,37 @@ class FilesTest < ActiveSupport::TestCase
     end
   end
 
-  test 'ls output does not show invalid files' do
+  test 'ls shows dangling links in allowed directories and hides links to disallowed targets' do
     Dir.mktmpdir do |dir|
-      with_modified_env({ OOD_ALLOWLIST_PATH: "#{dir}/allowed" }) do
-        `mkdir -p #{dir}/allowed`
-        `mkdir -p #{dir}/not_allowed`
-        real_file = "#{dir}/not_allowed/actual_file"
-        symlink = "#{dir}/allowed/linked_file"
-        `touch #{real_file}`
+      root = Pathname.new(dir)
+      allowed = root.join('allowed').tap(&:mkpath)
+      outside = root.join('not_allowed').tap(&:mkpath)
+      outside.join('actual_file').write('data')
+      allowed.join('linked_file').make_symlink('../not_allowed/actual_file')
+      allowed.join('broken_outside').make_symlink('../not_allowed/missing')
+      allowed.join('broken_symlink').make_symlink('missing')
+      outside.join('broken_symlink').make_symlink('missing')
 
-        # symlink resolves outside of allowlist
-        `ln -s #{real_file} #{symlink}`
-
-        # this file would be allowed - but is a broken symlink
-        `touch #{dir}/allowed/tmp`
-        `ln -s #{dir}/allowed/tmp #{dir}/allowed/broken_symlink`
-        `rm #{dir}/allowed/tmp`
-
-        # they exist, but cannot be seen
-        assert_equal(1, PosixFile.new(dir).ls.size)
-        assert_equal(2, Dir.children(dir).size)
-
-        assert_equal(0, PosixFile.new("#{dir}/allowed").ls.size)
-        assert_equal(2, Dir.children("#{dir}/allowed").size)
+      with_modified_env({ OOD_ALLOWLIST_PATH: allowed.to_s }) do
+        entries = PosixFile.new(allowed).ls
+        assert_equal [Pathname.new('broken_symlink')], entries.pluck(:name)
+        assert entries.first[:dangling_symlink]
+        refute entries.first[:directory]
+        refute entries.first[:downloadable]
+        assert_empty PosixFile.new(outside).ls
       end
+    end
+  end
+
+  test 'ls shows a dangling link whose target path requires a directory' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      root.join('file').write('data')
+      root.join('broken_symlink').make_symlink('file/')
+
+      entries = PosixFile.new(root).ls.index_by { |entry| entry[:name].to_s }
+      assert entries.fetch('broken_symlink')[:dangling_symlink]
+      refute entries.fetch('file')[:dangling_symlink]
     end
   end
 
