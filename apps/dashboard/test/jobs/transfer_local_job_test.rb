@@ -1,4 +1,5 @@
 require 'test_helper'
+require 'minitest/mock'
 
 class TransferLocalJobTest < ActiveJob::TestCase
   # Override test.rb's AsyncAdapter so enqueueing cannot start a copy.
@@ -25,6 +26,165 @@ class TransferLocalJobTest < ActiveJob::TestCase
       assert_equal 0, transfer.exit_status, "job exited with error #{transfer.errors.full_messages}"
       assert FileUtils.compare_file(testfile, destfile), "file was not copied"
       assert_equal 100, transfer.percent
+    end
+  end
+
+  test 'copy preserves the target text of an individually copied relative directory symlink' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      target = root.join('source', 'target').tap(&:mkpath)
+      target.join('one').write('one')
+      target.join('two').write('two')
+      src = target.parent.join('link').tap { |path| path.make_symlink('target') }
+      dest_dir = root.join('real_destination', 'nested').tap(&:mkpath)
+      dest_target = dest_dir.join('target').tap(&:mkpath)
+      dest_alias = root.join('destination').tap { |path| path.make_symlink(dest_dir) }
+      dest = dest_alias.join(src.basename)
+
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+      assert transfer.valid?, transfer.errors.full_messages.join(', ')
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.join(', ')
+      assert_predicate dest, :symlink?
+      assert_equal src.readlink, dest.readlink
+      assert_equal dest_target.realpath, dest.realpath
+      assert_equal 1, transfer.steps
+    end
+  end
+
+  test 'a directory symlink with trailing slashes still copies as a single link' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      target = root.join('target').tap(&:mkpath)
+      target.join('first').write('data')
+      target.join('second').write('more')
+      link = root.join('alias')
+      link.make_symlink(target)
+      destination = target.join('copy')
+      transfer = PosixTransfer.build(action: 'cp', files: { "#{link}//" => destination.to_s })
+
+      assert transfer.valid?, transfer.errors.full_messages.inspect
+      assert_equal 1, transfer.steps
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_predicate destination, :symlink?
+      assert_equal target, destination.readlink
+    end
+  end
+
+  test 'copy of a directory symlink into its target copies just the link' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      target = root.join('target').tap(&:mkpath)
+      src = root.join('link').tap { |path| path.make_symlink(target) }
+      dest = target.join('link')
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+
+      assert transfer.valid?, transfer.errors.full_messages.join(', ')
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.join(', ')
+      assert_equal [dest], target.children
+      assert_equal src.readlink, dest.readlink
+    end
+  end
+
+  test 'copy preserves relative links inside a copied directory' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('source')
+      src.join('target').mkpath
+      src.join('target', 'file').write('data')
+      src.join('link').make_symlink('target')
+      src.join('indirect').make_symlink('link/file')
+      dest = root.join('destination', 'source')
+
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.join(', ')
+      assert_equal Pathname.new('target'), dest.join('link').readlink
+      assert_equal dest.join('target').realpath, dest.join('link').realpath
+      assert_equal Pathname.new('link/file'), dest.join('indirect').readlink
+      assert_equal 'data', dest.join('indirect').read
+    end
+  end
+
+  test 'copy links to the copied target when both are selected in either order' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      target = root.join('source', 'target').tap(&:mkpath)
+      link = target.dirname.join('link').tap { |path| path.make_symlink('target') }
+
+      ['link-first', 'target-first'].each do |name|
+        dest = root.join(name).tap(&:mkpath)
+        entries = [[link.to_s, dest.join('link').to_s], [target.to_s, dest.join('target').to_s]]
+        entries.reverse! if name == 'target-first'
+        transfer = PosixTransfer.build(action: 'cp', files: entries.to_h)
+        transfer.perform
+
+        assert transfer.success?, transfer.errors.full_messages.join(', ')
+        assert_equal dest.join('target').realpath, dest.join('link').realpath
+      end
+    end
+  end
+
+  test 'copy preserves links to a parent or sibling and retains trailing slashes' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('source', 'tree').tap(&:mkpath)
+      src.dirname.join('common').mkpath
+      dest = root.join('destination', 'tree')
+      common = dest.dirname.join('common').tap(&:mkpath)
+      src.join('file').write('data')
+      links = { 'up' => '..', 'sibling' => '../common', 'dangling' => 'missing', 'slash' => 'file/' }
+      links.each { |name, target| src.join(name).make_symlink(target) }
+
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.join(', ')
+      links.each { |name, target| assert_equal target, dest.join(name).readlink.to_s }
+      assert_equal dest.dirname.realpath, dest.join('up').realpath
+      assert_equal common.realpath, dest.join('sibling').realpath
+      refute_predicate dest.join('slash'), :exist?
+    end
+  end
+
+  test 'direct copy preserves a dangling link without reading or creating its target' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('link').tap { |path| path.make_symlink('missing') }
+      dest = root.join('dest', 'link')
+      files = { source.to_s => dest.to_s }
+      with_modified_env({ OOD_ALLOWLIST_PATH: dir }) do
+        refute PosixTransfer.build(action: 'mv', files: files).valid?
+        transfer = PosixTransfer.build(action: 'cp', files: files)
+        assert transfer.valid?, transfer.errors.full_messages.inspect
+        transfer.perform
+        assert transfer.success?, transfer.errors.full_messages.inspect
+        assert_equal 'missing', dest.readlink.to_s
+        assert_equal 'missing', source.readlink.to_s
+        refute_predicate dest, :exist?
+        assert_equal 1, transfer.steps
+      end
+    end
+  end
+
+  test 'direct copy still rejects missing sources, looping links and disallowed dangling targets' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir).join('allowed').tap(&:mkdir)
+      root.join('loop').make_symlink('loop')
+      root.join('outside').make_symlink('../missing')
+      with_modified_env({ OOD_ALLOWLIST_PATH: root.to_s }) do
+        %w[absent loop outside].each do |name|
+          files = { root.join(name).to_s => root.join('copy').to_s }
+          transfer = PosixTransfer.build(action: 'cp', files: files)
+          refute transfer.valid?, name
+        end
+      end
     end
   end
 
