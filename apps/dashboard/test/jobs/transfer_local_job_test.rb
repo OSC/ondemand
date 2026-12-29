@@ -1,4 +1,5 @@
 require 'test_helper'
+require 'minitest/mock'
 
 class TransferLocalJobTest < ActiveJob::TestCase
   # Override test.rb's AsyncAdapter so enqueueing cannot start a copy.
@@ -25,6 +26,97 @@ class TransferLocalJobTest < ActiveJob::TestCase
       assert_equal 0, transfer.exit_status, "job exited with error #{transfer.errors.full_messages}"
       assert FileUtils.compare_file(testfile, destfile), "file was not copied"
       assert_equal 100, transfer.percent
+    end
+  end
+
+  test 'two accepted copies cannot overwrite the same destination file' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      destination = root.join('copy')
+      transfers = %w[first second].map do |name|
+        source = root.join(name).tap { |path| path.write(name) }
+        PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+      end
+
+      transfers.each { |transfer| assert transfer.valid? }
+      transfers.each(&:perform)
+
+      assert transfers.first.success?
+      refute transfers.last.success?
+      assert_match(/File exists/, transfers.last.errors.full_messages.first)
+      assert_equal 'first', destination.read
+    end
+  end
+
+  test 'a directory copy cannot merge into a destination created by another copy' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      destination = root.join('copy')
+      transfers = %w[first second].map do |name|
+        source = root.join(name).tap(&:mkpath)
+        source.join(name).write(name)
+        PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+      end
+
+      transfers.each { |transfer| assert transfer.valid? }
+      transfers.each(&:perform)
+
+      assert transfers.first.success?
+      refute transfers.last.success?
+      assert_match(/File exists/, transfers.last.errors.full_messages.first)
+      assert_equal ['first'], Dir.children(destination)
+    end
+  end
+
+  test 'an accepted file copy cannot replace a dangling symlink created before it runs' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('file').tap { |path| path.write('data') }
+      destination = root.join('copy')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+
+      assert transfer.valid?
+      destination.make_symlink('missing')
+      transfer.perform
+
+      refute transfer.success?
+      assert_match(/File exists/, transfer.errors.full_messages.first)
+      assert_equal Pathname.new('missing'), destination.readlink
+      refute_predicate root.join('missing'), :exist?
+    end
+  end
+
+  test 'directory copy preserves descendant names even when the source path repeats' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source')
+      relative = File.join('archive', source.to_s.delete_prefix('/'), 'report.txt')
+      input = source.join(relative)
+      input.dirname.mkpath
+      input.write('data')
+
+      [source.to_s, "#{source}/"].each_with_index do |path, index|
+        destination = root.join("copy-#{index}")
+        transfer = PosixTransfer.build(action: 'cp', files: { path => destination.to_s })
+        transfer.perform
+
+        assert transfer.success?, transfer.errors.full_messages.join(', ')
+        assert_equal 'data', destination.join(relative).read
+      end
+    end
+  end
+
+  test 'copy or move reports a conflict when a dangling symlink occupies the destination' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      file = root.join('file').tap { |path| path.write('data') }
+      dest = root.join('link').tap { |path| path.make_symlink('missing') }
+
+      %w[cp mv].each do |action|
+        transfer = PosixTransfer.build(action: action, files: { file.to_s => dest.to_s })
+        refute transfer.valid?
+        assert_includes transfer.errors[:files], "these files already exist: #{dest}"
+      end
     end
   end
 
@@ -107,63 +199,74 @@ class TransferLocalJobTest < ActiveJob::TestCase
   end
 
 
-  def worst_case_update_calls(src_paths)
-    # This method computes the maximum number of update calls from the copy
-    # in the next test. There is guaranteed to be a call for each file and
-    # empty directory, but depending on filesystem order the number of mkdir_p
-    # calls can vary. This method assumes that every directory with a file child
-    # gets mkdir_p called on the file child before it gets called on a subdirectory,
-    # giving us an upper bound on how many calls we should expect.
-
-    files = 0
-    empty_dirs = 0
-    dirs_with_direct_children = Set.new
-
-    walk = ->(path) {
-      path = Pathname.new(path)
-      if path.file? || path.symlink?
-        files += 1
-      elsif path.directory?
-        if path.children.empty?
-          empty_dirs += 1
-        else
-          dirs_with_direct_children.add(path) if path.children.any? { |c| c.file? || c.symlink? }
-          path.children.each { |c| walk.call(c) }
-        end
-      end
-    }
-
-    src_paths.each { |sp| walk.call(sp) }
-    files + empty_dirs + dirs_with_direct_children.size
-  end
-
-
-  # FIXME: need to change this interface to something simpler
-  # and then use validations to limit the scope
-  test "copy updates progress once per item copied" do
+  test 'copy advances progress while creating nested directories and files' do
     Dir.mktmpdir do |dir|
-      src_paths = Rails.root.join('app').children
-      destdir = File.join(dir, 'dest').tap { |path| FileUtils.mkpath(path.to_s) }
-      dest_paths = src_paths.map { |path| "#{dir}/dest/#{File.basename(path)}" }
-      input = src_paths.zip(dest_paths).to_h
-
-
-      # this tests the number of calls to update_progress
-      # note: progress.percent is not called because this mocks the method
-      num_paths = src_paths.map do |path|
-        Dir["#{path}/**/*"].length
-      end.sum
-
-      transfer = PosixTransfer.build(action: 'cp', files: input)
-      assert_equal(num_paths, transfer.steps)
-      # The difference here depends on the file traversal order, since some mkdir_p 
-      # calls create more paths than others. See worst_case_update_calls for more info
-      transfer.expects(:percent=).times(num_paths..worst_case_update_calls(src_paths))
+      root = Pathname.new(dir)
+      source = root.join('source')
+      source.join('nested', 'deep').mkpath
+      source.join('nested', 'deep', 'file').write('data')
+      source.join('empty').mkdir
+      destination = root.join('copy')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+      progress = []
+      transfer.define_singleton_method(:percent=) { |value| progress << value }
 
       transfer.perform
 
-      assert_equal 0, transfer.exit_status, "job exited with error #{transfer.stderr}"
-      assert_equal '', `diff -r #{destdir} #{Rails.root.join('app')}`.strip
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_equal [25, 50, 75, 100], progress
+      assert_equal 'data', destination.join('nested', 'deep', 'file').read
+      assert_predicate destination.join('empty'), :directory?
+    end
+  end
+
+  test 'creating a destination parent does not advance file progress' do
+    Dir.mktmpdir do |dir|
+      source = File.join(dir, 'source')
+      destination = File.join(dir, 'missing', 'target')
+      File.write(source, 'data')
+      transfer = PosixTransfer.build(action: 'cp', files: { source => destination })
+      progress = []
+      transfer.define_singleton_method(:percent=) { |value| progress << [value, File.exist?(destination)] }
+      transfer.perform
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_equal [[100, true]], progress
+    end
+  end
+
+  test 'copy progress counts both visible and hidden files' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source').tap(&:mkdir)
+      destination = root.join('copy')
+      source.join('visible').write('data')
+      source.join('.hidden').write('more')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+      progress = []
+      transfer.define_singleton_method(:percent=) { |value| progress << value }
+
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_equal 'more', destination.join('.hidden').read
+      assert_equal [50, 100], progress
+    end
+  end
+
+  test 'copy preserves nested directories that contain only skipped entries' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source')
+      fifo_parent = source.join('nested', 'special').tap(&:mkpath)
+      File.mkfifo(fifo_parent.join('pipe'))
+      destination = root.join('destination')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_predicate destination.join('nested', 'special'), :directory?
+      assert_empty destination.join('nested', 'special').children
     end
   end
 
