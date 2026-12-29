@@ -32,6 +32,13 @@ jQuery(function () {
 
   });
 
+  $(document).on('click', '.copy-symlink', function (event) {
+    event.preventDefault();
+    const selection = $(CONTENTID).DataTable().rows(Number(event.currentTarget.dataset.rowIndex)).data();
+    localStorage.setItem('filesClipboardAction', 'copy');
+    $(CONTENTID).trigger(EVENTNAME.updateClipboard, { selection });
+  });
+
   $(document).on('keydown', function (e) {
     if (!(e.ctrlKey || e.metaKey)) {
       return;
@@ -118,10 +125,12 @@ class ClipBoard {
     if (selection.length == 0) {
       this.clearClipboard();
     } else {
+      const rows = selection.toArray();
       let clipboardData = {
         from: history.state.currentDirectory,
         from_fs: history.state.currentFilesystem,
-        files: selection.toArray().map((f) => {
+        copyLinkOnly: rows.some(file => file.dangling_symlink),
+        files: rows.map((f) => {
           return { directory: f.type == 'd', name: f.name };
         })
       };
@@ -154,7 +163,10 @@ class ClipBoard {
 
       const description = document.createElement('p');
       description.className = 'mt-4';
-      description.innerHTML = `Copy or move the files below from <code>${clipboard.from}</code> to the current directory:`;
+      const operation = clipboard.copyLinkOnly ? 'Copy the symbolic link' : 'Copy or move the files below';
+      const source = document.createElement('code');
+      source.textContent = clipboard.from;
+      description.append(operation + ' from ', source, ' to the current directory:');
       cardBody.appendChild(description);
 
       card.appendChild(cardBody);
@@ -203,7 +215,7 @@ class ClipBoard {
       moveButton.id = 'clipboard-move-to-dir';
       moveButton.className = 'btn btn-danger float-end';
       moveButton.textContent = 'Move';
-      actionsBody.appendChild(moveButton);
+      if (!clipboard.copyLinkOnly) actionsBody.appendChild(moveButton);
 
       card.appendChild(actionsBody);
 
@@ -231,6 +243,7 @@ class ClipBoard {
           clipboard.to = history.state.currentDirectory;
           clipboard.to_fs = history.state.currentFilesystem;
 
+          if (clipboard.copyLinkOnly) return;
           if (clipboard.from === clipboard.to) {
             this.clearClipboard();
             this.updateViewForClipboard();
@@ -262,6 +275,10 @@ class ClipBoard {
         if (clipboard) {
           clipboard.to = history.state.currentDirectory;
           clipboard.to_fs = history.state.currentFilesystem;
+          if (clipboard.copyLinkOnly && (clipboard.from_fs !== 'fs' || clipboard.to_fs !== 'fs')) {
+            OODAlertError('Broken symbolic links can only be copied between local directories.');
+            return;
+          }
 
           const files = {};
           clipboard.files.forEach((file) => {
