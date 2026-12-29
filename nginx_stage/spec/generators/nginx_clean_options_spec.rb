@@ -64,6 +64,30 @@ describe 'nginx_clean selection and dry runs' do
     expect([pid_path, socket_path].all? { |path| File.exist?(path) }).to be(true)
   end
 
+  ['', 'garbage', '0', '-1', '2147483648'].each do |contents|
+    it "does not signal or remove files for an active user with PID contents #{contents.inspect}" do
+      File.write(pid_path, contents)
+      allow(NginxStage).to receive(:active_users).and_return(['spec'])
+      generator = NginxStage::NginxCleanGenerator.new(force: true)
+      expect(generator).not_to receive(:session_count)
+      expect(Process).not_to receive(:getpgid)
+
+      expect { generator.invoke }.to output('').to_stdout.and output(/invalid PID file/).to_stderr
+      expect([pid_path, socket_path, config_path, secret_path].all? { |path| File.exist?(path) }).to be(true)
+    end
+
+    it "does not signal or remove files for a disabled user with PID contents #{contents.inspect}" do
+      File.write(pid_path, contents)
+      allow(NginxStage).to receive(:inactive_users).and_return(['gone'])
+      generator = NginxStage::NginxCleanGenerator.new(force: true)
+      expect(generator).not_to receive('`')
+      expect(Process).not_to receive(:getpgid)
+
+      expect { generator.invoke }.to output("gone (disabled)\n").to_stdout.and output(/invalid PID file/).to_stderr
+      expect([pid_path, socket_path, config_path, secret_path].all? { |path| File.exist?(path) }).to be(true)
+    end
+  end
+
   it 'does not report active users excluded by --user' do
     allow(NginxStage).to receive(:active_users).and_return(['spec'])
     generator = NginxStage::NginxCleanGenerator.new(user: 'other', skip_nginx: true)
