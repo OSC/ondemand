@@ -87,6 +87,10 @@ jQuery(function() {
     $(CONTENTID).trigger(DATATABLE_EVENTNAME.reloadTable);
   });
 
+  $(document).on('click', '.transfers-status .cancel-transfer', function (event) {
+    fileOps.cancelTransfer(event.currentTarget);
+  });
+
   $("#new-file-btn").on("click", function () {
     $(CONTENTID).trigger(EVENTNAME.newFilePrompt);
   });
@@ -518,13 +522,20 @@ class FileOps {
     return basicOpts;
   }
   
-  dataFromJsonResponse(response) {
+  dataFromJsonResponse(response, { transfer = false } = {}) {
     return new Promise((resolve, reject) => {
         const isJSON = response.headers.get('content-type')?.includes('application/json');
         Promise.resolve(response)
             .then(response => isJSON ? Promise.resolve(response) : Promise.reject(new Error(response.statusText)))
             .then(response => response.json())
-            .then(data => data.error_message ? Promise.reject(new Error(data.error_message)) : resolve(data))
+            .then(data => {
+              // A queued batch can report an item error while other items are succeeding.
+              if (data.error_message && !(transfer && typeof data.completed === 'boolean')) {
+                reject(new Error(data.error_message));
+              } else {
+                resolve(data);
+              }
+            })
             .catch((e) => reject(e))
     });
   }
@@ -597,26 +608,25 @@ class FileOps {
       }),
       headers: { 'X-CSRF-Token': csrfToken() }
     })
-    .then(response => this.dataFromJsonResponse(response))
-    .then((data) => {
-  
-      if(! data.completed){
-        // was async, gotta report on progress and start polling
+    .then(response => this.dataFromJsonResponse(response, { transfer: true }))
+    .then(data => {
+      if (!data.completed) {
         this.reportTransfer(data);
-        this.findAndUpdateTransferStatus(data);
-      } else {
-        // if(data.target_dir == history.state.currentDirectory){
-        // }
-        // this.findAndUpdateTransferStatus(data);
+      } else if (data.error_message) {
+        if (data.id) {
+          this.findAndUpdateTransferStatus(data);
+        } else {
+          OODAlertError(data.error_message);
+        }
       }
-  
+
       if(action == 'mv' || action == 'cp') {
         this.reloadTable();
         this.clearClipboard();
         this.updateClipboard();
       }
 
-      this.fadeOutTransferStatus(data);
+      if (data.completed && !data.error_message) this.fadeOutTransferStatus(data);
       this.doneLoading();
       this.reloadTable();
 
@@ -643,6 +653,19 @@ class FileOps {
     $(id).fadeOut(4000);
   }
 
+  async cancelTransfer(button) {
+    button.disabled = true;
+    try {
+      const response = await fetch(button.dataset.cancelUrl, this.jsonRequestOptions('DELETE'));
+      if (!response.ok) {
+        throw new Error(response.statusText);
+      }
+    } catch (error) {
+      button.disabled = false;
+      OODAlertError(`Could not cancel the transfer: ${error.message}`);
+    }
+  }
+
   reportTransferTemplate(data) {
     let html = '';
     
@@ -650,11 +673,11 @@ class FileOps {
       if (data.error_summary) {
         html += `
           <div id="${data.id}" class="alert alert-danger alert-dismissible fade show" role="alert">
-            <b><i class="fas fa-exclamation-triangle"></i> ${data.error_summary}</b>
+            <b><i class="fas fa-exclamation-triangle"></i> ${_.escape(data.error_summary)}</b>
             <button class="btn btn-outline-dark btn-sm ms-3 collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#${data.id}-error-report" aria-expanded="false" aria-controls="${data.id}-error-report">See details</button>
             <div id="${data.id}-error-report" class="collapse">
               <div class="mt-3 card">
-                <pre class="card-body text-prewrap text-break">${data.error_message}</pre>
+                <pre class="card-body text-prewrap text-break">${_.escape(data.error_message)}</pre>
               </div>
              </div>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -663,14 +686,18 @@ class FileOps {
       } else {
         html += `
           <span class="text-${data.bootstrap_class}" id="${data.id}">
-            <b><i class="fas ${data.fa_label}"></i> ${data.summary}</b>
+            <b><i class="fas ${data.fa_label}"></i> ${_.escape(data.summary)}</b>
           </span>
         `;
       }
     } else {
+      const summary = data.cancellation_requested ? 'Canceling transfer…' : data.summary;
+      const cancelButton = data.cancel_url ?
+        `<button class="btn btn-outline-secondary btn-sm ms-2 cancel-transfer" type="button" data-cancel-url="${data.cancel_url}">Cancel</button>` :
+        '';
       html += `
         <span class="text-${data.bootstrap_class}" id="${data.id}">
-          <b><i class="fas ${data.fa_label}"></i> ${data.summary}</b>
+          <b><i class="fas ${data.fa_label}"></i> ${_.escape(summary)}</b>${cancelButton}
         </span>
       `;
     }
@@ -686,10 +713,8 @@ class FileOps {
       that.findAndUpdateTransferStatus(newdata);
 
       if(newdata.completed) {
-        if(! newdata.error_message) {
-          if(newdata.target_dir == history.state.currentDirectory) {
-            that.reloadTable();
-          }
+        if (newdata.target_dir === history.state.currentDirectory) that.reloadTable();
+        if (!newdata.error_message) {
           // 3. fade out after 5 seconds
           that.fadeOutTransferStatus(newdata)
         }
