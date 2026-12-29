@@ -255,7 +255,6 @@ jQuery(function() {
 
 class FileOps {
   _timeout = 2000;
-  _failures = 0;
   // this seems to not be used anywhere?
   _filesPath = history.state.currentFilesPath;
 
@@ -583,7 +582,6 @@ class FileOps {
 
   transferFiles(files, action, summary, from_fs, to_fs){
 
-    this._failures = 0;
 
     this.showSwalLoading(_.startCase(summary));
   
@@ -611,7 +609,6 @@ class FileOps {
       }
   
       if(action == 'mv' || action == 'cp') {
-        this.reloadTable();
         this.clearClipboard();
         this.updateClipboard();
       }
@@ -678,39 +675,27 @@ class FileOps {
     return html;
   };
   
-  poll(data) {
+  poll(data, failures = 0) {
+    $.getJSON(data.show_json_url, (newdata) => {
+      this.findAndUpdateTransferStatus(newdata);
 
-    let that = this;
-
-    $.getJSON(data.show_json_url, function (newdata) {
-      that.findAndUpdateTransferStatus(newdata);
-
-      if(newdata.completed) {
-        if(! newdata.error_message) {
-          if(newdata.target_dir == history.state.currentDirectory) {
-            that.reloadTable();
-          }
-          // 3. fade out after 5 seconds
-          that.fadeOutTransferStatus(newdata)
+      if (newdata.completed) {
+        $(CONTENTID).trigger(DATATABLE_EVENTNAME.transferCompleted, newdata);
+        if (!newdata.error_message) {
+          this.fadeOutTransferStatus(newdata);
         }
       } else {
-        // not completed yet, so poll again
-        setTimeout(function() {
-          that.poll(data);
-        }, that._timeout);
+        // Each transfer gets a fresh retry budget after a successful poll.
+        setTimeout(() => this.poll(data), this._timeout);
       }
-    }).fail(function() {
-      if (that._failures >= 3) {
+    }).fail(() => {
+      if (failures >= 3) {
         OODAlertError('Operation may not have happened. Failed to retrieve file operation status.');
       } else {
-        setTimeout(function(){
-          that._failures++;
-          that.poll(data);
-        }, that._timeout);
+        setTimeout(() => this.poll(data, failures + 1), this._timeout);
       }
     });
   }
-  
 
   reportTransfer(data) {
     // 1. add the transfer label
