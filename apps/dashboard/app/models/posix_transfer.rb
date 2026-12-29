@@ -47,10 +47,7 @@ class PosixTransfer < Transfer
     if action == 'mv' && mv_to_same_device?
       @steps = files.count
     elsif copy?
-      @steps = files.keys.map do |source|
-        path = Pathname.new(source)
-        path.directory? ? Dir["#{source}/**/*"].length : 1
-      end.sum
+      @steps = files.keys.sum { |source| count_copy_entries(Pathname.new(source)) }
     elsif remove?
       @steps = names.size
     else
@@ -139,14 +136,15 @@ class PosixTransfer < Transfer
     original_src = src if original_src.nil?
     new_dest = translate_cp_path(src, dest, original_src)
 
-    if src.file? || src.symlink?
+    # Predicate methods return false for a missing entry, silently skipping it.
+    stat = src.lstat
+    if stat.file? || stat.symlink?
       cp_single(src, new_dest)
-    elsif src.directory? && src.empty?
+    elsif stat.directory?
+      empty = src.empty?
+      src.each_child { |child| cp_r(child, dest, original_src) } unless empty
+      FileUtils.mkdir_p(new_dest) unless new_dest.directory?
       inc_cp_percent
-      # TODO: probably need to preserve permissions here.
-      FileUtils.mkdir_p(new_dest)
-    elsif src.directory? && !src.empty?
-      src.each_child { |child| cp_r(child, dest, original_src) }
     end
   end
 
@@ -155,7 +153,6 @@ class PosixTransfer < Transfer
     # TODO: probably need to preserve permissions here.
     unless File.exist?(dest_parent)
       FileUtils.mkdir_p(dest_parent)
-      inc_cp_percent
     end
 
     if src.symlink?
@@ -194,7 +191,7 @@ class PosixTransfer < Transfer
   # for how many steps it's taken. We should find a way to refactor this.
   def inc_cp_percent
     @current_cp_step += 1
-    update_percent(@current_cp_step)
+    update_percent([@current_cp_step, steps].min)
   end
 
   def mv
@@ -206,5 +203,18 @@ class PosixTransfer < Transfer
     end
   rescue => e
     errors.add(:move, e.message)
+  end
+
+  private
+
+  def count_copy_entries(path)
+    stat = path.lstat
+    return 1 if stat.symlink? || stat.file?
+    return 0 unless stat.directory?
+
+    1 + Dir.each_child(path).sum { |name| count_copy_entries(path.join(name)) }
+  rescue SystemCallError
+    # Let the copy report failures for individual sources.
+    1
   end
 end

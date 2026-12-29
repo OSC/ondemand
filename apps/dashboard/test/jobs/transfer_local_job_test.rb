@@ -107,63 +107,96 @@ class TransferLocalJobTest < ActiveJob::TestCase
   end
 
 
-  def worst_case_update_calls(src_paths)
-    # This method computes the maximum number of update calls from the copy
-    # in the next test. There is guaranteed to be a call for each file and
-    # empty directory, but depending on filesystem order the number of mkdir_p
-    # calls can vary. This method assumes that every directory with a file child
-    # gets mkdir_p called on the file child before it gets called on a subdirectory,
-    # giving us an upper bound on how many calls we should expect.
-
-    files = 0
-    empty_dirs = 0
-    dirs_with_direct_children = Set.new
-
-    walk = ->(path) {
-      path = Pathname.new(path)
-      if path.file? || path.symlink?
-        files += 1
-      elsif path.directory?
-        if path.children.empty?
-          empty_dirs += 1
-        else
-          dirs_with_direct_children.add(path) if path.children.any? { |c| c.file? || c.symlink? }
-          path.children.each { |c| walk.call(c) }
-        end
-      end
-    }
-
-    src_paths.each { |sp| walk.call(sp) }
-    files + empty_dirs + dirs_with_direct_children.size
-  end
-
-
-  # FIXME: need to change this interface to something simpler
-  # and then use validations to limit the scope
-  test "copy updates progress once per item copied" do
+  test 'a source lost after counting fails the copy but still copies the next item' do
     Dir.mktmpdir do |dir|
-      src_paths = Rails.root.join('app').children
-      destdir = File.join(dir, 'dest').tap { |path| FileUtils.mkpath(path.to_s) }
-      dest_paths = src_paths.map { |path| "#{dir}/dest/#{File.basename(path)}" }
-      input = src_paths.zip(dest_paths).to_h
-
-
-      # this tests the number of calls to update_progress
-      # note: progress.percent is not called because this mocks the method
-      num_paths = src_paths.map do |path|
-        Dir["#{path}/**/*"].length
-      end.sum
-
-      transfer = PosixTransfer.build(action: 'cp', files: input)
-      assert_equal(num_paths, transfer.steps)
-      # The difference here depends on the file traversal order, since some mkdir_p 
-      # calls create more paths than others. See worst_case_update_calls for more info
-      transfer.expects(:percent=).times(num_paths..worst_case_update_calls(src_paths))
+      root = Pathname.new(dir)
+      missing = root.join('missing').tap { |path| path.write('first') }
+      sibling = root.join('sibling').tap { |path| path.write('second') }
+      transfer = PosixTransfer.build(action: 'cp', files: {
+        missing.to_s => root.join('first-copy').to_s,
+        sibling.to_s => root.join('second-copy').to_s
+      })
+      assert transfer.valid?, transfer.errors.full_messages.inspect
+      assert_equal 2, transfer.steps
+      missing.unlink
 
       transfer.perform
 
-      assert_equal 0, transfer.exit_status, "job exited with error #{transfer.stderr}"
-      assert_equal '', `diff -r #{destdir} #{Rails.root.join('app')}`.strip
+      refute transfer.success?
+      assert_includes transfer.errors[:copy].join, missing.to_s
+      refute_predicate root.join('first-copy'), :exist?
+      assert_equal 'second', root.join('second-copy').read
+    end
+  end
+
+  test "copy progress ticks once per entry and finishes at 100" do
+    Dir.mktmpdir do |dir|
+      src = Pathname.new(dir).join('src[1]')
+      src.join('empty').mkpath
+      src.join('nested', 'deep').mkpath
+      src.join('nested', 'deep', 'file').write('file')
+      src.join('one').write('one')
+      src.join('.hidden').write('hidden')
+      pipe = src.join('pipe')
+      File.mkfifo(pipe)
+      dest = Pathname.new(dir).join('new', 'dest')
+      empty = Pathname.new(dir).join('empty').tap(&:mkdir)
+      link = Pathname.new(dir).join('link')
+      link.make_symlink(src)
+      empty_copy = dest.parent.join('empty')
+      link_copy = dest.parent.join('link')
+
+      transfer = PosixTransfer.build(action: 'cp', files: {
+        src.to_s => dest.to_s, empty.to_s => empty_copy.to_s, link.to_s => link_copy.to_s,
+        pipe.to_s => dest.parent.join('pipe').to_s
+      })
+      seen = []
+      transfer.define_singleton_method(:percent=) { |pct| seen << pct }
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_equal 9, transfer.steps
+      assert_equal [11, 22, 33, 44, 55, 66, 77, 88, 100], seen
+      assert system('diff', '-r', '-x', pipe.basename.to_s, src.to_s, dest.to_s)
+      assert_predicate empty_copy, :empty?
+      assert_equal src, link_copy.readlink
+      refute_predicate dest.join('pipe'), :exist?
+      refute_predicate dest.parent.join('pipe'), :exist?
+    end
+  end
+
+  test 'additional files after the initial count cannot push progress above 100 percent' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      src = root.join('src').tap(&:mkdir)
+      dest = root.join('dest')
+      transfer = PosixTransfer.build(action: 'cp', files: { src.to_s => dest.to_s })
+      assert_equal 1, transfer.steps
+      src.join('.added').write('data')
+      seen = []
+      transfer.define_singleton_method(:percent=) { |value| seen << value }
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_equal 'data', dest.join('.added').read
+      assert_equal [100, 100], seen
+    end
+  end
+
+  test 'copy preserves nested directories that contain only skipped entries' do
+    Dir.mktmpdir do |dir|
+      root = Pathname.new(dir)
+      source = root.join('source')
+      fifo_parent = source.join('nested', 'special').tap(&:mkpath)
+      File.mkfifo(fifo_parent.join('pipe'))
+      destination = root.join('destination')
+      transfer = PosixTransfer.build(action: 'cp', files: { source.to_s => destination.to_s })
+
+      transfer.perform
+
+      assert transfer.success?, transfer.errors.full_messages.inspect
+      assert_predicate destination.join('nested', 'special'), :directory?
+      assert_empty destination.join('nested', 'special').children
     end
   end
 
