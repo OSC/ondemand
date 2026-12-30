@@ -23,7 +23,8 @@ class OodFilesApp
       if p.remote?
         true
       else
-        AllowlistPolicy.default.permitted?(p.path) && p.path.directory? && p.path.readable? && p.path.executable?
+        file = PosixFile.new(p.path)
+        file.directory? && file.accessible?
       end
     end
   end
