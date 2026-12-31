@@ -16,6 +16,17 @@ document.addEventListener('DOMContentLoaded', function () {
       });
     });
 
+    // Dependencies are specific to a version, so select the latest one if none are selected.
+    card.querySelector('.collapse').addEventListener('show.bs.collapse', () => {
+      const cluster = document.getElementById('cluster_filter').value;
+      const candidates = Array.from(versions).filter(v => !cluster || v.dataset.cluster === cluster);
+      if (candidates.some(v => v.classList.contains('active'))) return;
+
+      // numeric so that 12.3.0 is later than 9.1.0
+      candidates.sort((a, b) => b.dataset.version.localeCompare(a.dataset.version, undefined, { numeric: true }));
+      candidates[0]?.click();
+    });
+
     /** 
      * Updates dependency groups and load command based on the selected version.
      */
@@ -31,13 +42,7 @@ document.addEventListener('DOMContentLoaded', function () {
         depGroups = [];
       }
 
-      if (!Array.isArray(depGroups) || depGroups.length === 0) {
-        loadCmdBox.textContent = `module load ${module}/${version}`;
-        return;
-      }
-      
       const radioName = `dep-${module}`;
-      const noneInput = infoBox.querySelector(`#dep_none_${module}`);
 
       // Clear previous radio buttons
       dependenciesContainer.innerHTML = '';
@@ -46,7 +51,7 @@ document.addEventListener('DOMContentLoaded', function () {
       depGroups.forEach((group, index) => {
 
         const id = `${module}_depgrp_${index}`;
-        const labelText = group.join(' + ');
+        const labelText = group.join(' + ') || 'None';
 
         const wrapper = document.createElement('div');
         wrapper.className = 'form-check form-check-inline';
@@ -57,6 +62,7 @@ document.addEventListener('DOMContentLoaded', function () {
         input.className = 'form-check-input';
         input.id = id;
         input.value = group.join(' ');
+        input.checked = index === 0;
 
         const label = document.createElement('label');
         label.className = 'form-check-label';
@@ -69,11 +75,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         input.addEventListener('change', updateLoadCommand);
       });
-
-      if (noneInput) {
-        noneInput.checked = true;
-        noneInput.addEventListener('change', updateLoadCommand);
-      }
 
       updateLoadCommand();
 
