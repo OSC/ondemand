@@ -18,16 +18,18 @@
               <% cluster_versions.group_by(&:version).sort_by { |version, _| version.to_s }.reverse.each do |version, version_entries| %>
                 <% next if version.blank? %>
                 <% mod = version_entries.first %>
-                <% dependency_groups = version_entries.flat_map { |entry| entry.dependencies.is_a?(Array) ? entry.dependencies : [] }
+                <%# an empty group means it can be loaded without dependencies, so it's the first option. %>
+                <% dependency_groups = version_entries.flat_map { |entry| entry.dependencies.presence || [[]] }
                                                    .map { |group| group.is_a?(Array) ? group : [group].compact }
-                                                   .reject(&:empty?)
-                                                   .uniq %>
+                                                   .uniq
+                                                   .partition(&:empty?).flatten(1) %>
                 <button 
                   class="btn btn-outline-primary btn-sm version-btn" 
                   title="<%= mod.name %>/<%= version %>"
                   data-role="selectable-version"
                   data-module="<%= mod.name %>"
                   data-version="<%= version %>"
+                  data-cluster="<%= cluster %>"
                   data-dependencies="<%= dependency_groups.to_json %>"
                   data-default="<%= mod.default? %>"
                 >
