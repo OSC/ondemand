@@ -295,6 +295,8 @@ function addHelpHandler(subjectId, option, key, configValue) {
   const lookupKey = `${subjectId}_${objectId}`;
   if(helpLookup[lookupKey] === undefined) helpLookup[lookupKey] = new Table(subjectId, secondDimId);
   const table = helpLookup[lookupKey];
+  // y isn't set yet if the first directive had no For clause
+  if(table.y === undefined) table.y = secondDimId;
   table.put(option, secondDimValue, configValue);
 
   let cacheKey = `${objectId}_${subjectId}_${secondDimId}`;
@@ -302,7 +304,7 @@ function addHelpHandler(subjectId, option, key, configValue) {
     const changeElement = $(`#${subjectId}`);
 
     changeElement.on('change', (event) => {
-      toggleHelp(event, objectId, secondDimId);
+      toggleHelp(event, objectId, secondDimId || table.y);
     });
 
     helpHandlerCache.push(cacheKey);
@@ -319,7 +321,7 @@ function addHelpHandler(subjectId, option, key, configValue) {
     helpHandlerCache.push(cacheKey);
   }
 
-  toggleHelp({ target: document.querySelector(`#${subjectId}`) }, objectId, secondDimId);
+  toggleHelp({ target: document.querySelector(`#${subjectId}`) }, objectId, secondDimId || table.y);
 };
 
 function captureDefaultHelp(changeId) {
@@ -333,8 +335,10 @@ function captureDefaultHelp(changeId) {
 /**
  * Resolve a value from a two-dimensional lookup table given a change event.
  * Either dimension can fire the event; this finds the correct table and axes.
+ *
+ * useDefault falls back to the value that has no For clause.
  */
- function valueFromLookupTable(event, changeId, otherId, lookup) {
+ function valueFromLookupTable(event, changeId, otherId, lookup, useDefault = false) {
   // many subjects can change the object, so we have to find the correct table
   // in the form <subject>_<object>
   let lookupKey = `${event.target['id']}_${changeId}`;
@@ -355,7 +359,8 @@ function captureDefaultHelp(changeId) {
     x = snakeCaseWords($(`#${otherId}`).val());
   }
 
-  return table.get(x, y);
+  const value = table.get(x, y);
+  return value === undefined && useDefault ? table.get(x, undefined) : value;
 }
 
 /**
@@ -367,7 +372,7 @@ function captureDefaultHelp(changeId) {
 
   captureDefaultHelp(changeId);
 
-  const helpContent = valueFromLookupTable(event, changeId, otherId, helpLookup);
+  const helpContent = valueFromLookupTable(event, changeId, otherId, helpLookup, true);
   const wrapper_id = `#${changeId}_wrapper`;
   const defaultHelp = $(wrapper_id).data('defaultHelp');
   const contentToSet = helpContent === undefined ? defaultHelp : helpContent;
@@ -530,19 +535,18 @@ function setValue(event, changeId) {
  *      'owens'    | { min: 3, max: 42} |                |
  *                 |  'gpu'             |   'hugemem'    |
  *
- * In the simple case, it's a 1d vector instead of a 2d matrix. This
- * allows for, say, gpu to have the same min & max across clusters.
+ * y is optional. Values without it get their own row. This allows for, say,
+ * gpu to have the same min & max across clusters.
  */
 class Table {
   constructor(x, y) {
-    // FIXME: probably need to make Vector class? Wouldn't want to add a flag to the constructor.
-    // we don't use x or y internally, though x is used externally.
+    // we don't use x or y internally, though they are used externally.
     this.x = x;
     this.xIdxLookup = {};
 
     this.y = y;
     this.yIdxLookup = {};
-    this.table = y === undefined ? [] : [[]];
+    this.table = [];
   }
 
   put(x, y, value) {
@@ -551,40 +555,19 @@ class Table {
     y = snakeCaseWords(y);
 
     if(this.xIdxLookup[x] === undefined) this.xIdxLookup[x] = Object.keys(this.xIdxLookup).length;
-    if((y || y === "") && this.yIdxLookup[y] === undefined) this.yIdxLookup[y] = Object.keys(this.yIdxLookup).length;
+    if(this.yIdxLookup[y] === undefined) this.yIdxLookup[y] = Object.keys(this.yIdxLookup).length;
 
     const xIdx = this.xIdxLookup[x];
     const yIdx = this.yIdxLookup[y];
 
-    if(this.table[xIdx] === undefined ){
-      this.table[xIdx] = y === undefined ? undefined : [];
-    }
+    if(this.table[xIdx] === undefined) this.table[xIdx] = [];
 
-    // if y's index is defined, then it's a 2d matrix. Otherwise a 1d vector.
-    if(yIdx === undefined) {
-      if(this.table[xIdx] === undefined){
-        this.table[xIdx] = value;
-      } else {
-        const prev = this.table[xIdx];
-        const newer = value;
-        if(typeof newer == 'string' && typeof prev == 'string'){
-          this.table[xIdx] = newer;
-        } else {
-          this.table[xIdx] = Object.assign(prev, newer);
-        }
-      }
+    const prev = this.table[xIdx][yIdx];
+    if(typeof prev == 'object' && typeof value == 'object') {
+      // min & max are added one at a time
+      this.table[xIdx][yIdx] = Object.assign(prev, value);
     } else {
-      if(this.table[xIdx][yIdx] === undefined){
-        this.table[xIdx][yIdx] = value;
-      } else {
-        const prev = this.table[xIdx][yIdx];
-        const newer = value;
-        if(typeof newer == 'string' && typeof prev == 'string'){
-          this.table[xIdx][yIdx] = newer;
-        } else {
-          this.table[xIdx][yIdx] = Object.assign(prev, newer);
-        }
-      }
+      this.table[xIdx][yIdx] = value;
     }
   }
 
@@ -592,13 +575,9 @@ class Table {
     const xIdx = this.xIdxLookup[snakeCaseWords(x)];
     const yIdx = this.yIdxLookup[snakeCaseWords(y)];
 
-    if(this.table[xIdx] === undefined){
-      return undefined;
-    }else if(y === undefined){
-      return this.table[xIdx];
-    }else {
-      return this.table[xIdx][yIdx];
-    }
+    if(this.table[xIdx] === undefined) return undefined;
+
+    return this.table[xIdx][yIdx];
   }
 }
 
