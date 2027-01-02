@@ -1964,6 +1964,158 @@ class BatchConnectTest < ApplicationSystemTestCase
     end
   end
 
+  test 'data-help can be mixed with data-help-for in the same select' do
+    form = <<~HEREDOC
+      ---
+      form:
+        - cluster
+        - node_type
+      attributes:
+        cluster:
+          widget: select
+          options:
+            - owens
+            - ascend
+        node_type:
+          widget: select
+          options:
+            - [
+                'gpu-ascend', 'gpu-ascend',
+                data-help-node-type: 'GPU nodes on Ascend',
+                data-option-for-cluster-owens: false
+              ]
+            - [
+                'gpu-owens', 'gpu-owens',
+                data-help-node-type: 'GPU nodes on Owens',
+                data-option-for-cluster-ascend: false
+              ]
+            - [
+                'standard', 'standard',
+                data-help-node-type-for-cluster-owens: 'Standard nodes on Owens',
+                data-help-node-type-for-cluster-ascend: 'Standard nodes on Ascend',
+              ]
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      help = find("##{bc_ele_id('node_type')}_wrapper small")
+
+      # defaults: owens + gpu-owens
+      assert_text(help, 'GPU nodes on Owens', exact: true)
+
+      select('standard', from: bc_ele_id('node_type'))
+      assert_text(help, 'Standard nodes on Owens', exact: true)
+
+      select('ascend', from: bc_ele_id('cluster'))
+      assert_text(help, 'Standard nodes on Ascend', exact: true)
+
+      select('gpu-ascend', from: bc_ele_id('node_type'))
+      assert_text(help, 'GPU nodes on Ascend', exact: true)
+
+      select('owens', from: bc_ele_id('cluster'))
+      assert_text(help, 'GPU nodes on Owens', exact: true)
+    end
+  end
+
+  test 'data-help can be mixed with data-help-for when the for clause is first' do
+    form = <<~HEREDOC
+      ---
+      form:
+        - cluster
+        - node_type
+      attributes:
+        cluster:
+          widget: select
+          options:
+            - owens
+            - ascend
+        node_type:
+          widget: select
+          options:
+            - [
+                'standard', 'standard',
+                data-help-node-type-for-cluster-owens: 'Standard nodes on Owens',
+                data-help-node-type-for-cluster-ascend: 'Standard nodes on Ascend',
+              ]
+            - [
+                'gpu-ascend', 'gpu-ascend',
+                data-help-node-type: 'GPU nodes on Ascend',
+                data-option-for-cluster-owens: false
+              ]
+            - [
+                'gpu-owens', 'gpu-owens',
+                data-help-node-type: 'GPU nodes on Owens',
+                data-option-for-cluster-ascend: false
+              ]
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      help = find("##{bc_ele_id('node_type')}_wrapper small")
+
+      # defaults: owens + standard
+      assert_text(help, 'Standard nodes on Owens', exact: true)
+
+      select('gpu-owens', from: bc_ele_id('node_type'))
+      assert_text(help, 'GPU nodes on Owens', exact: true)
+
+      select('standard', from: bc_ele_id('node_type'))
+      assert_text(help, 'Standard nodes on Owens', exact: true)
+
+      select('ascend', from: bc_ele_id('cluster'))
+      assert_text(help, 'Standard nodes on Ascend', exact: true)
+
+      select('gpu-ascend', from: bc_ele_id('node_type'))
+      assert_text(help, 'GPU nodes on Ascend', exact: true)
+
+      # gpu-ascend gets hidden, so it goes back to standard
+      select('owens', from: bc_ele_id('cluster'))
+      assert_text(help, 'Standard nodes on Owens', exact: true)
+    end
+  end
+
+  test 'data-help is the default for data-help-for in the same option' do
+    form = <<~HEREDOC
+      ---
+      form:
+        - cluster
+        - node_type
+      attributes:
+        cluster:
+          widget: select
+          options:
+            - owens
+            - ascend
+        node_type:
+          widget: select
+          options:
+            - [
+                'gpu', 'gpu',
+                data-help-node-type: 'GPU nodes',
+                data-help-node-type-for-cluster-ascend: 'GPU nodes on Ascend'
+              ]
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      help = find("##{bc_ele_id('node_type')}_wrapper small")
+
+      assert_text(help, 'GPU nodes', exact: true)
+
+      select('ascend', from: bc_ele_id('cluster'))
+      assert_text(help, 'GPU nodes on Ascend', exact: true)
+
+      select('owens', from: bc_ele_id('cluster'))
+      assert_text(help, 'GPU nodes', exact: true)
+    end
+  end
+
   test 'options with hyphens set min & max' do
     visit new_batch_connect_session_context_url('sys/bc_jupyter')
 
