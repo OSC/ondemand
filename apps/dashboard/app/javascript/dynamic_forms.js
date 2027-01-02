@@ -22,7 +22,8 @@ const hideHandlerCache = {};
 const labelHandlerCache = {};
 const helpHandlerCache = [];
 // Lookup tables for setting min & max values
-// for different directives.
+// for different directives. minMaxLookup and helpLookup have a table for
+// each For widget.
 const minMaxLookup = {};
 const setValueLookup = {};
 const hideLookup = {};
@@ -291,20 +292,15 @@ function addHelpHandler(subjectId, option, key, configValue) {
   const secondDimId = configObj['predicateId'];
   const secondDimValue = configObj['predicateValue'];
 
-  // several subjects can try to change the object, so the table lookup key has to have both
-  const lookupKey = `${subjectId}_${objectId}`;
-  if(helpLookup[lookupKey] === undefined) helpLookup[lookupKey] = new Table(subjectId, secondDimId);
-  const table = helpLookup[lookupKey];
-  // y isn't set yet if the first directive had no For clause
-  if(table.y === undefined) table.y = secondDimId;
+  const table = findOrCreateTable(helpLookup, subjectId, objectId, secondDimId);
   table.put(option, secondDimValue, configValue);
 
-  let cacheKey = `${objectId}_${subjectId}_${secondDimId}`;
+  let cacheKey = `${objectId}_${subjectId}`;
   if(!helpHandlerCache.includes(cacheKey)) {
     const changeElement = $(`#${subjectId}`);
 
-    changeElement.on('change', (event) => {
-      toggleHelp(event, objectId, secondDimId || table.y);
+    changeElement.on('change', () => {
+      toggleHelp(objectId, subjectId);
     });
 
     helpHandlerCache.push(cacheKey);
@@ -314,14 +310,14 @@ function addHelpHandler(subjectId, option, key, configValue) {
   if(secondDimId !== undefined && !helpHandlerCache.includes(cacheKey)){
     const secondEle = $(`#${secondDimId}`);
 
-    secondEle.on('change', (event) => {
-      toggleHelp(event, objectId, subjectId);
+    secondEle.on('change', () => {
+      toggleHelp(objectId, subjectId);
     });
 
     helpHandlerCache.push(cacheKey);
   }
 
-  toggleHelp({ target: document.querySelector(`#${subjectId}`) }, objectId, secondDimId || table.y);
+  toggleHelp(objectId, subjectId);
 };
 
 function captureDefaultHelp(changeId) {
@@ -332,47 +328,46 @@ function captureDefaultHelp(changeId) {
   wrapper.data('defaultHelp', helpSmall.length > 0 ? helpSmall.text() : '');
 }
 
-/**
- * Resolve a value from a two-dimensional lookup table given a change event.
- * Either dimension can fire the event; this finds the correct table and axes.
- *
- * useDefault falls back to the value that has no For clause.
- */
- function valueFromLookupTable(event, changeId, otherId, lookup, useDefault = false) {
-  // many subjects can change the object, so we have to find the correct table
-  // in the form <subject>_<object>
-  let lookupKey = `${event.target['id']}_${changeId}`;
-  if(lookup[lookupKey] === undefined) {
-    lookupKey = `${otherId}_${changeId}`;
+function findOrCreateTable(lookup, subjectId, objectId, predicateId) {
+  // several subjects can try to change the object, so the lookup key has to have both
+  const lookupKey = `${subjectId}_${objectId}`;
+
+  // no For clause goes first so the others override it
+  if(lookup[lookupKey] === undefined) lookup[lookupKey] = [new Table(subjectId, undefined)];
+
+  let table = lookup[lookupKey].find(t => t.y === predicateId);
+  if(table === undefined) {
+    table = new Table(subjectId, predicateId);
+    lookup[lookupKey].push(table);
   }
 
-  const table = lookup[lookupKey];
-  let x = undefined, y = undefined;
+  return table;
+}
 
-  // in the example of cluster & node_type, either element can trigger a change
-  // so let's figure out the axis' based on the change element's id.
-  if(event.target['id'] == table.x) {
-    x = snakeCaseWords(event.target.value);
-    y = snakeCaseWords($(`#${otherId}`).val());
-  } else {
-    y = snakeCaseWords(event.target.value);
-    x = snakeCaseWords($(`#${otherId}`).val());
-  }
+// if more than one For clause matches, the last one wins
+function valueFromLookupTables(subjectId, objectId, lookup) {
+  const option = $(`#${subjectId}`).val() || '';
 
-  const value = table.get(x, y);
-  return value === undefined && useDefault ? table.get(x, undefined) : value;
+  return lookup[`${subjectId}_${objectId}`].map((table) => {
+    return table.get(option, table.y === undefined ? undefined : $(`#${table.y}`).val() || '');
+  }).filter((value) => {
+    return value !== undefined;
+  }).reduce((prev, value) => {
+    // min & max may be in different tables
+    return typeof value == 'object' ? { ...prev, ...value } : value;
+  }, undefined);
 }
 
 /**
  * Update the help text of `changeId` based on the
- * event, the `otherId` and the settings in helpLookup table.
+ * value of `subjectId` and the settings in helpLookup.
  */
- function toggleHelp(event, changeId, otherId) {
+ function toggleHelp(changeId, subjectId) {
   if (changeId === undefined) return;
 
   captureDefaultHelp(changeId);
 
-  const helpContent = valueFromLookupTable(event, changeId, otherId, helpLookup, true);
+  const helpContent = valueFromLookupTables(subjectId, changeId, helpLookup);
   const wrapper_id = `#${changeId}_wrapper`;
   const defaultHelp = $(wrapper_id).data('defaultHelp');
   const contentToSet = helpContent === undefined ? defaultHelp : helpContent;
@@ -418,18 +413,15 @@ function addMinMaxForHandler(subjectId, option, key,  configValue) {
   const secondDimId = configObj['predicateId'];
   const secondDimValue = configObj['predicateValue'];
 
-  // several subjects can try to change the object, so the table lookup key has to have both
-  const lookupKey = `${subjectId}_${objectId}`;
-  if(minMaxLookup[lookupKey] === undefined) minMaxLookup[lookupKey] = new Table(subjectId, secondDimId);
-  const table = minMaxLookup[lookupKey];
+  const table = findOrCreateTable(minMaxLookup, subjectId, objectId, secondDimId);
   table.put(option, secondDimValue, {[minOrMax(key)] : configValue });
 
-  let cacheKey = `${objectId}_${subjectId}_${secondDimId}`;
+  let cacheKey = `${objectId}_${subjectId}`;
   if(!minMaxHandlerCache.includes(cacheKey)) {
     const changeElement = $(`#${subjectId}`);
 
     changeElement.on('change', (event) => {
-      toggleMinMax(event, objectId, secondDimId);
+      toggleMinMax(event, objectId, subjectId);
     });
 
     minMaxHandlerCache.push(cacheKey);
@@ -446,7 +438,7 @@ function addMinMaxForHandler(subjectId, option, key,  configValue) {
     minMaxHandlerCache.push(cacheKey);
   }
 
-  toggleMinMax({ target: document.querySelector(`#${subjectId}`) }, objectId, secondDimId);
+  toggleMinMax({ target: document.querySelector(`#${subjectId}`) }, objectId, subjectId);
 }
 
 /**
@@ -540,7 +532,7 @@ function setValue(event, changeId) {
  */
 class Table {
   constructor(x, y) {
-    // we don't use x or y internally, though they are used externally.
+    // we don't use x or y internally, though y is used externally.
     this.x = x;
     this.xIdxLookup = {};
 
@@ -625,13 +617,13 @@ function valueFromEvent(event) {
 }
 /**
  * Update the min & max values of `changeId` based on the
- * event, the `otherId` and the settings in minMaxLookup table.
+ * value of `subjectId` and the settings in minMaxLookup.
  */
- function toggleMinMax(event, changeId, otherId) {
+ function toggleMinMax(event, changeId, subjectId) {
   if (event.target.disabled) return;
 
   const changeElement = $(`#${changeId}`);
-  const mm = valueFromLookupTable(event, changeId, otherId, minMaxLookup);
+  const mm = valueFromLookupTables(subjectId, changeId, minMaxLookup);
   const prev = {
     min: parseInt(changeElement.attr('min')),
     max: parseInt(changeElement.attr('max')),

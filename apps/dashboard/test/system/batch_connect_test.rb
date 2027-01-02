@@ -2116,6 +2116,150 @@ class BatchConnectTest < ApplicationSystemTestCase
     end
   end
 
+  test 'data-help-for can use different widgets in the same select' do
+    form = <<~HEREDOC
+      ---
+      form:
+        - cluster
+        - queue
+        - node_type
+      attributes:
+        cluster:
+          widget: select
+          options:
+            - owens
+            - ascend
+        queue:
+          widget: select
+          options:
+            - basic
+            - priority
+        node_type:
+          widget: select
+          options:
+            - [
+                'gpu-ascend', 'gpu-ascend',
+                data-help-node-type-for-queue-basic: 'GPU nodes on Ascend',
+                data-help-node-type-for-queue-priority: 'Priority GPU nodes on Ascend',
+                data-option-for-cluster-owens: false
+              ]
+            - [
+                'gpu-owens', 'gpu-owens',
+                data-help-node-type-for-queue-basic: 'GPU nodes on Owens',
+                data-help-node-type-for-queue-priority: 'Priority GPU nodes on Owens',
+                data-option-for-cluster-ascend: false
+              ]
+            - [
+                'standard', 'standard',
+                data-help-node-type-for-cluster-owens: 'Standard nodes on Owens',
+                data-help-node-type-for-cluster-ascend: 'Standard nodes on Ascend',
+              ]
+            - ['any', 'any', data-help-node-type: 'Any node']
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      help = find("##{bc_ele_id('node_type')}_wrapper small")
+
+      # defaults: owens + basic + gpu-owens
+      assert_text(help, 'GPU nodes on Owens', exact: true)
+
+      select('priority', from: bc_ele_id('queue'))
+      assert_text(help, 'Priority GPU nodes on Owens', exact: true)
+
+      select('standard', from: bc_ele_id('node_type'))
+      assert_text(help, 'Standard nodes on Owens', exact: true)
+
+      select('basic', from: bc_ele_id('queue'))
+      assert_text(help, 'Standard nodes on Owens', exact: true)
+
+      select('ascend', from: bc_ele_id('cluster'))
+      assert_text(help, 'Standard nodes on Ascend', exact: true)
+
+      select('gpu-ascend', from: bc_ele_id('node_type'))
+      assert_text(help, 'GPU nodes on Ascend', exact: true)
+
+      select('priority', from: bc_ele_id('queue'))
+      assert_text(help, 'Priority GPU nodes on Ascend', exact: true)
+
+      select('any', from: bc_ele_id('node_type'))
+      assert_text(help, 'Any node', exact: true)
+
+      select('owens', from: bc_ele_id('cluster'))
+      assert_text(help, 'Any node', exact: true)
+    end
+  end
+
+  test 'min & max can use different widgets in the same select' do
+    form = <<~HEREDOC
+      ---
+      form:
+        - cluster
+        - queue
+        - node_type
+        - bc_num_hours
+      attributes:
+        cluster:
+          widget: select
+          options:
+            - owens
+            - ascend
+        queue:
+          widget: select
+          options:
+            - basic
+            - priority
+        node_type:
+          widget: select
+          options:
+            - [
+                'gpu', 'gpu',
+                data-min-bc-num-hours: 1,
+                data-max-bc-num-hours: 10,
+                data-max-bc-num-hours-for-cluster-ascend: 20,
+                data-min-bc-num-hours-for-queue-priority: 5,
+              ]
+            - [
+                'standard', 'standard',
+                data-min-bc-num-hours: 2,
+                data-max-bc-num-hours: 30,
+                data-max-bc-num-hours-for-queue-priority: 40,
+              ]
+    HEREDOC
+
+    Dir.mktmpdir do |dir|
+      make_bc_app(dir, form)
+      visit new_batch_connect_session_context_url('sys/app')
+
+      # defaults: owens + basic + gpu
+      assert_equal 1, find_min('bc_num_hours')
+      assert_equal 10, find_max('bc_num_hours')
+
+      select('ascend', from: bc_ele_id('cluster'))
+      assert_equal 1, find_min('bc_num_hours')
+      assert_equal 20, find_max('bc_num_hours')
+
+      # min is from queue, max is from cluster
+      select('priority', from: bc_ele_id('queue'))
+      assert_equal 5, find_min('bc_num_hours')
+      assert_equal 20, find_max('bc_num_hours')
+
+      select('owens', from: bc_ele_id('cluster'))
+      assert_equal 5, find_min('bc_num_hours')
+      assert_equal 10, find_max('bc_num_hours')
+
+      select('standard', from: bc_ele_id('node_type'))
+      assert_equal 2, find_min('bc_num_hours')
+      assert_equal 40, find_max('bc_num_hours')
+
+      select('basic', from: bc_ele_id('queue'))
+      assert_equal 2, find_min('bc_num_hours')
+      assert_equal 30, find_max('bc_num_hours')
+    end
+  end
+
   test 'options with hyphens set min & max' do
     visit new_batch_connect_session_context_url('sys/bc_jupyter')
 
